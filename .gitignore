@@ -1,2 +1,39 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments (the program's own is ~/scan3d-env, outside this folder)
+.venv/
+venv/
+env/
+scan3d-env/
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Scans, calibration and settings belong in ~/3D-Scans, not here
+3D-Scans/
+*.stl
+*.ply
+*.npz
+*.tiff
+settings.ini
+light_memory.json
+
+# Logs and secrets
+*.log
+.env
