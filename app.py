@@ -1358,7 +1358,7 @@ class ScanPage(Page):
             ("Tilted", "tilted"), ("Top", "top"), ("Front", "front"), ("Side", "side"))]
         self.colour = Choice([("Height", "height"), ("Photo", "photo"), ("Plain", "plain")], self.view.set_colour, "height")
         self.table = tick("Show table", True, self.view.show_table)
-        self.scales = tick("Show scales", True, self.view.show_scales, "Scales in mm along the edges of the object")
+        self.scales = tick("Show scales", True, self.view.show_scales, "Scales in mm along the edges of the scan")
         self.measure = button("Measure", None)
         self.measure.setCheckable(True)
         self.measure.toggled.connect(self.set_measuring)

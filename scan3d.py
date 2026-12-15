@@ -484,37 +484,67 @@ def upright(corners, table):
     return np.stack([corners @ side, corners @ np.cross(up, side), corners @ up + offset], 1).astype(np.float32)
 
 
+def solid_cells(points, cell=0.5):
+    """The cell of every point, and a map of the cells that hold a real surface: at least 0.4 of the usual number of
+    points, and no thin bits. Few, scattered points (spikes and stray points along edges) are left out this way."""
+    place = ((points[:, :2] - points[:, :2].min(0)) / cell).astype(int)
+    count = np.zeros(place.max(0) + 1, int)
+    np.add.at(count, (place[:, 0], place[:, 1]), 1)
+    seen = (count > 0.4 * np.median(count[count > 0])).astype(np.uint8)
+    solid = cv2.morphologyEx(seen, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    return place, solid if solid.any() else seen
+
+
 def largest_object(corners, floor=1.0, cell=0.5):
     """The corners of the largest thing on the table, from upright corners. None if the table is empty."""
     high = corners[corners[:, 2] > floor]
     if len(high) < 100:
         return None
-    place = ((high[:, :2] - high[:, :2].min(0)) / cell).astype(int)
-    count = np.zeros(place.max(0) + 1, int)
-    np.add.at(count, (place[:, 0], place[:, 1]), 1)
-    seen = (count > 0.4 * np.median(count[count > 0])).astype(np.uint8)
-    block = np.ones((3, 3), np.uint8)
-    solid = cv2.morphologyEx(seen, cv2.MORPH_OPEN, block)                # leaves out stray points along edges
-    seen = solid if solid.any() else seen
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(seen, cv2.MORPH_CLOSE, block))
+    place, seen = solid_cells(high, cell)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(seen, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)))
     largest = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
     return high[(labels[place[:, 0], place[:, 1]] == largest) & (seen[place[:, 0], place[:, 1]] > 0)]
 
 
-def object_size(part, cell=0.5):
-    """Length, width and height of a thing on the table, from its corners (see largest_object).
-
-    The height is that of its highest spot that is at least 1.5 mm wide, so that single wrong points do not count."""
-    sides = cv2.minAreaRect(part[:, :2].copy())[1]
-    place = ((part[:, :2] - part[:, :2].min(0)) / cell).astype(int)
-    shape = place.max(0) + 1
+def highest_spot(points, cell=0.5, solid_only=False):
+    """The height of the highest spot that is at least 1.5 mm wide, so that single wrong points do not count.
+    solid_only: count only the cells that hold a real surface (see solid_cells), so that groups of wrong points
+    do not count either."""
+    place, solid = solid_cells(points, cell)
+    shape = solid.shape
     key = place[:, 0] * shape[1] + place[:, 1]
-    order = np.lexsort((part[:, 2], key))
-    key, z = key[order], part[order, 2]
+    order = np.lexsort((points[:, 2], key))
+    key, z = key[order], points[order, 2]
     start = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
-    level = np.zeros(shape, np.float32)                # the middle height in every cell
+    level = np.full(shape, z.min(), np.float32)        # the middle height in every cell
     level.flat[key[start]] = z[start + np.diff(np.r_[start, len(key)]) // 2]
-    return max(sides), min(sides), float(cv2.medianBlur(level, 3).max())
+    if solid_only:
+        level[solid == 0] = z.min()
+    return float(cv2.medianBlur(level, 3).max())
+
+
+def object_size(part, cell=0.5):
+    """Length, width and height of a thing on the table, from its corners (see largest_object)."""
+    sides = cv2.minAreaRect(part[:, :2].copy())[1]
+    return max(sides), min(sides), highest_spot(part, cell)
+
+
+def scan_box(corners, faces, table, height=None):
+    """The lowest and the highest corner of a box around the whole surface, for the scales of the 3D view. It stands
+    on the table, if one was found, and reaches up to the highest solid spot of all things on it, and at least to
+    the given height (of the largest thing). None if there are no corners."""
+    used = np.zeros(len(corners), bool)
+    used[faces] = True
+    mesh = corners[used] if used.sum() > 100 else corners
+    if len(mesh) < 3:
+        return None
+    lo, hi = np.percentile(mesh, [0.1, 99.9], axis=0)                # without the farthest stray points
+    inside = mesh[(mesh[:, :2] >= lo[:2]).all(1) & (mesh[:, :2] <= hi[:2]).all(1)]
+    bottom = 0.0 if table else float(lo[2])
+    high = inside[inside[:, 2] > bottom + 1.0]
+    top = highest_spot(high, solid_only=True) if len(high) >= 100 else highest_spot(inside)   # else a flat scan
+    top = max(top, bottom + 0.5, height if height is not None else bottom)
+    return np.array([[lo[0], lo[1], bottom], [hi[0], hi[1], top]])
 
 
 def save_stl(path, corners, faces):

@@ -69,8 +69,8 @@ class View3D(QOpenGLWidget):
     def show_surface(self, corners, shade, faces, normals, box=None):
         """corners: upright, in mm, with the table at Z = 0. shade: brightness in the photo. See scan3d.surface.
 
-        box: the lowest and the highest corner of a box around the object, for the scales. Without it, the box is
-        around most of the points."""
+        box: the lowest and the highest corner of a box around the scan, for the scales (see scan3d.scan_box).
+        Without it, the box is around most of the points."""
         low = corners[:, 2] < 0.7
         on_table = low[faces].all(1)
         self.faces = np.concatenate([faces[~on_table], faces[on_table]]).astype(np.uint32)
@@ -83,8 +83,8 @@ class View3D(QOpenGLWidget):
         edge = np.percentile(part, [0.5, 99.5], axis=0)
         self.centre, self.size_ = edge.mean(0), float(np.linalg.norm(edge[1] - edge[0]))
         self.span = (0.0 if self.part_count > 1000 else float(edge[0, 2]), float(np.percentile(part[:, 2], 99.95)))
-        if box is not None:                            # the colours from the table to the top of the object
-            self.span = 0.0, max(float(box[1][2]), 1.0)
+        if box is not None:                            # the colours from the bottom of the box to its top
+            self.span = float(box[0][2]), max(float(box[1][2]), float(box[0][2]) + 1.0)
         self.reach = float(np.sqrt(np.max(np.sum((corners - self.centre) ** 2, 1))))
         self.box = np.array(np.percentile(corners, [0.5, 99.5], axis=0) if box is None else box, np.float64)
         self.marks, self.changed = [], {"shape", "colour"}
@@ -122,7 +122,7 @@ class View3D(QOpenGLWidget):
         self.update()
 
     def fit(self):
-        """How far away to look from, so that the box around the object fills most of the view, with room for the
+        """How far away to look from, so that the box around the scan fills most of the view, with room for the
         scales."""
         view, _ = self.matrices()
         turn = np.array(view.copyDataTo(), np.float64).reshape(4, 4)[:2, :3]
@@ -264,7 +264,7 @@ class View3D(QOpenGLWidget):
         return font
 
     def plan_scales(self):
-        """Scales on three edges of the box around the object, and lines on the two walls of the box at the back.
+        """Scales on three edges of the box around the scan, and lines on the two walls of the box at the back.
 
         The scales for X and Y lie on the table, at the edges lowest in the view; the one for the height stands at
         the left. A scale that points at the eye is left out."""
