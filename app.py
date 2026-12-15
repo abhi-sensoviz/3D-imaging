@@ -6,6 +6,7 @@
     python app.py --folder NAME    where scans, calibration and settings are kept (default: 3D-Scans in your home)
 """
 import argparse
+import math
 import os
 import sys
 import time
@@ -291,19 +292,34 @@ def focus_buttons(rig):
     return row(*((b, 1) for b in out))
 
 
+THUMB = QSize(84, 84 * 9 // 16)                        # the small pictures on the Light page
+FINEST = 5                                             # pixels a small picture needs for one stripe and its gap
+
+
+def stripe_count(values):
+    """How many stripes a card has across the picture: its strongest wave. 0 if the card is even."""
+    line = np.frombuffer(values, np.uint8).astype(np.float32)
+    waves = np.abs(np.fft.rfft(line - line.mean()))[1:]
+    return int(np.argmax(waves)) + 1 if waves.size and waves.max() > 1 else 0
+
+
 def pixmap(card, width=128):
-    """A small picture of a card: (axis, values), or a whole picture. None if it is not known."""
+    """A small picture of a card: (axis, values), or a whole picture. None if it is not known.
+
+    Make it as large as it is shown: when Qt makes a picture of thin stripes smaller, false wide stripes appear.
+    Stripes that are too thin even so are shown larger, with "×4" in the corner: the first quarter of the card."""
     height = width * 9 // 16
+    zoom = 1
     if card is None:
         picture = np.full((height, width), 34, np.uint8)
     elif isinstance(card, tuple):
-        line = np.frombuffer(card[1], np.uint8).astype(np.float32)
-        n = width if card[0] == "vertical" else height
-        small = cv2.resize(line[None], (n, 1), interpolation=cv2.INTER_AREA)[0]
-        if small.std() < line.std() / 2:               # the stripes are too fine for a small picture: show a part of it
-            small = cv2.resize(line[None, :len(line) // 5], (n, 1), interpolation=cv2.INTER_AREA)[0]
-        line = small.astype(np.uint8)
-        picture = np.tile(line, (height, 1)) if card[0] == "vertical" else np.tile(line[:, None], (1, width))
+        axis, values = card
+        n = width if axis == "vertical" else height
+        zoom = max(1, math.ceil(FINEST * stripe_count(values) / n))
+        line = np.frombuffer(values, np.uint8).astype(np.float32)
+        line = line[:math.ceil(len(line) / zoom)]
+        line = np.round(cv2.resize(line[None], (n, 1), interpolation=cv2.INTER_AREA)[0]).astype(np.uint8)
+        picture = np.tile(line, (height, 1)) if axis == "vertical" else np.tile(line[:, None], (1, width))
     else:
         picture = cv2.resize(card, (width, height), interpolation=cv2.INTER_AREA)
     picture = np.ascontiguousarray(picture)
@@ -312,6 +328,22 @@ def pixmap(card, width=128):
         painter = QPainter(out)
         painter.setPen(QColor("#707a8a"))
         painter.drawText(out.rect(), Qt.AlignCenter, "?")
+        painter.end()
+    elif zoom > 1:                                     # say that it is larger than on the wall
+        painter = QPainter(out)
+        painter.setRenderHint(QPainter.Antialiasing)
+        font = painter.font()
+        font.setPixelSize(max(9, height // 4))
+        font.setBold(True)
+        painter.setFont(font)
+        text = f"×{zoom}"
+        size = painter.fontMetrics().size(0, text)
+        box = QRectF(width - size.width() - 9, height - size.height() - 3, size.width() + 6, size.height() + 1)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(20, 24, 30, 215))
+        painter.drawRoundedRect(box, 3, 3)
+        painter.setPen(QColor("#e8ecf2"))
+        painter.drawText(box, Qt.AlignCenter, text)
         painter.end()
     return out
 
@@ -554,20 +586,22 @@ class PicturesTab(QWidget):
             grid.setColumnStretch(7, 1)
         for k, (number, text) in enumerate(FIXED_CARDS.items()):
             self.add(fixed, k, number, text)
-            self.thumbs[number].setIcon(QIcon(pixmap(patterns.fixed_picture(number))))
+            self.thumbs[number].setIcon(QIcon(pixmap(patterns.fixed_picture(number), THUMB.width())))
         for slot in range(SLOTS):
             self.add(stored, slot, slot, f"Slot {slot}")
         self.setLayout(column(
-            row(label("Built in", "head"), None), fixed, 8,
+            row(label("Built in", "head"), 10, label("Drawn from the manual: the real pictures can look a little different.",
+                                                     "faint"), None), fixed, 8,
             row(label("Stored in the light", "head"), 10, (self.now, 1), button("◀  Previous", partial(rig.show_next, -1)),
                 button("Next  ▶", partial(rig.show_next, 1))), stored,
-            label("A question mark means: this program did not store the picture, so it cannot know it. Click it to see it "
-                  "on the wall.", "faint", True), None, gap=6, margin=14))
+            label("×4 means: the stripes are too thin for a small picture, so it shows the first quarter of the picture, "
+                  "4 times larger. A question mark means: this program did not store the picture, so it cannot know it. "
+                  "Click it to see it on the wall.", "faint", True), None, gap=6, margin=14))
 
     def add(self, grid, k, number, text):
         b = self.thumbs[number] = QToolButton()
         b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        b.setIconSize(QSize(84, 47))
+        b.setIconSize(THUMB)
         b.setText(text)
         b.setCheckable(True)
         b.setCursor(Qt.PointingHandCursor)
@@ -580,7 +614,7 @@ class PicturesTab(QWidget):
         for slot, content in enumerate(self.rig.memory.slots):
             if self.known.get(slot, 0) is not content:
                 self.known[slot] = content
-                self.thumbs[slot].setIcon(QIcon(pixmap(content and content.card)))
+                self.thumbs[slot].setIcon(QIcon(pixmap(content and content.card, THUMB.width())))
                 self.thumbs[slot].setToolTip(f"Slot {slot} = 0x{slot:02X}: {self.rig.title(slot)}")
         self.group.setExclusive(False)
         for number, b in self.thumbs.items():
