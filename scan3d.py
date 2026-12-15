@@ -93,11 +93,20 @@ def readable(contrast, fringe_images, min_contrast):
 
 
 # ---------- calibration ----------
+# Tried in this order. NORMALIZE_IMAGE evens out the brightness of the whole picture first. With a lit board on a dark
+# table that also raises the noise around the board, and a clear board can be missed. So it is only the second try.
+BOARD_FLAGS = (cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY,
+               cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY | cv2.CALIB_CB_NORMALIZE_IMAGE,
+               cv2.CALIB_CB_EXHAUSTIVE)
+
+
 def board_corners(white, cols, rows):
     grey = np.clip(white, 0, 255).astype(np.uint8)
-    flags = cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY | cv2.CALIB_CB_NORMALIZE_IMAGE
-    ok, corners = cv2.findChessboardCornersSB(grey, (cols, rows), flags=flags)
-    if not ok:
+    for flags in BOARD_FLAGS:
+        ok, corners = cv2.findChessboardCornersSB(grey, (cols, rows), flags=flags)
+        if ok:
+            break
+    else:
         return None
     half = int(np.clip(0.2 * corner_spacing(corners.reshape(-1, 2), cols), 3, 21))
     stop = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 60, 0.001)
