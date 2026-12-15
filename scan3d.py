@@ -257,8 +257,9 @@ def calibrate(folder, cols, rows, square, say=print, boards=None, leave_out=()):
         fits.append(fit)
     cal["error_together"] = max(fits)                # how well all positions agree about where the devices are
     if cal["error_together"] > 2:
-        raise SystemExit(f"the positions do not fit together (error {cal['error_together']:.1f} pixels). Has a camera or "
-                         "the light moved between them, or was another board used? Remove all positions and take new ones")
+        raise SystemExit(f"the positions do not fit together (error {cal['error_together']:.1f} pixels). Is the board bent? "
+                         "Glue it flat on glass or a tile and prop it on blocks. Or did a camera or the light move? Remove "
+                         "all positions and take new ones")
     return cal
 
 

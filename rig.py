@@ -815,7 +815,8 @@ class Rig(QObject):
             self.set_exposure(frames)
             if level > 240:
                 self.finish("warning", "Too bright even with the shortest exposure. Close the aperture of both lenses, to "
-                                       "about f/8, or lower the brightness. A few red spots on shiny metal do no harm.")
+                                       "about f/8, or lower the brightness. Small red spots where paper or metal mirrors the "
+                                       "light do no harm.")
             elif frames == 12 and level * 12 < 120:
                 self.finish("warning", "The picture is still dark. Raise the brightness of the light, or open the "
                                        "lens aperture.")
