@@ -1057,9 +1057,13 @@ def starts_white(pictures):
 
 
 def describe_scan(folder, corners, shade, faces, table, count, facts, advice=("", "")):
-    size = scan3d.object_size(corners) if table else None
+    part = scan3d.largest_object(corners) if table else None
+    size = box = None
+    if part is not None and len(part) >= 3:
+        size = scan3d.object_size(part)
+        box = np.array([[*part[:, :2].min(0), 0.0], [*part[:, :2].max(0), size[2]]])     # for the scales in the 3D view
     return SimpleNamespace(folder=folder, corners=corners, shade=shade, faces=faces, table=table, count=count,
-                           facts=facts, size=size, advice=advice, normals=scan3d.corner_normals(corners, faces))
+                           facts=facts, size=size, box=box, advice=advice, normals=scan3d.corner_normals(corners, faces))
 
 
 def look(picture, board, mark_bright):

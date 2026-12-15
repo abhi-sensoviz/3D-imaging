@@ -484,8 +484,8 @@ def upright(corners, table):
     return np.stack([corners @ side, corners @ np.cross(up, side), corners @ up + offset], 1).astype(np.float32)
 
 
-def object_size(corners, floor=1.0, cell=0.5):
-    """Length, width and height of the largest thing on the table, from upright corners. None if the table is empty."""
+def largest_object(corners, floor=1.0, cell=0.5):
+    """The corners of the largest thing on the table, from upright corners. None if the table is empty."""
     high = corners[corners[:, 2] > floor]
     if len(high) < 100:
         return None
@@ -498,9 +498,23 @@ def object_size(corners, floor=1.0, cell=0.5):
     seen = solid if solid.any() else seen
     _, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(seen, cv2.MORPH_CLOSE, block))
     largest = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
-    part = high[(labels[place[:, 0], place[:, 1]] == largest) & (seen[place[:, 0], place[:, 1]] > 0)]
+    return high[(labels[place[:, 0], place[:, 1]] == largest) & (seen[place[:, 0], place[:, 1]] > 0)]
+
+
+def object_size(part, cell=0.5):
+    """Length, width and height of a thing on the table, from its corners (see largest_object).
+
+    The height is that of its highest spot that is at least 1.5 mm wide, so that single wrong points do not count."""
     sides = cv2.minAreaRect(part[:, :2].copy())[1]
-    return max(sides), min(sides), float(np.percentile(part[:, 2], 99.9))
+    place = ((part[:, :2] - part[:, :2].min(0)) / cell).astype(int)
+    shape = place.max(0) + 1
+    key = place[:, 0] * shape[1] + place[:, 1]
+    order = np.lexsort((part[:, 2], key))
+    key, z = key[order], part[order, 2]
+    start = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
+    level = np.zeros(shape, np.float32)                # the middle height in every cell
+    level.flat[key[start]] = z[start + np.diff(np.r_[start, len(key)]) // 2]
+    return max(sides), min(sides), float(cv2.medianBlur(level, 3).max())
 
 
 def save_stl(path, corners, faces):

@@ -21,12 +21,13 @@ for name in ("QT_QPA_PLATFORM_PLUGIN_PATH", "QT_QPA_FONTDIR"):       # OpenCV po
 
 from PySide6.QtCore import (QEvent, QMarginsF, QObject, QPointF, QProcess, QRectF, QSize, Qt, QTimer, QUrl,
                             Signal)
-from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPageLayout, QPageSize,
-                           QPainter, QPalette, QPdfWriter, QPen, QPixmap, QShortcut)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
-                               QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget, QListWidgetItem,
-                               QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
-                               QSlider, QSpinBox, QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPageLayout,
+                           QPageSize, QPainter, QPalette, QPdfWriter, QPen, QPixmap, QShortcut)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
+                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+                               QScrollArea, QSizePolicy, QSlider, QSpinBox, QStackedWidget, QTabWidget, QToolButton,
+                               QVBoxLayout, QWidget)
 
 import patterns
 from projector import COLOURS, FIXED_CARDS, FRAMES, MODES, command, eleven
@@ -1331,12 +1332,24 @@ class ScanPage(Page):
         self.open_folder = button("Open folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.result.folder)),
                                   "link")
         self.earlier = ShortList()
-        self.earlier.itemClicked.connect(lambda item: self.open_scan(item.data(Qt.UserRole)))
+        self.earlier.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.earlier.setToolTip("Click a scan to see it.\nTo choose several, hold Ctrl or Shift while you click.")
+        self.earlier.itemClicked.connect(self.clicked_scan)
+        self.earlier.itemSelectionChanged.connect(self.chosen_changed)
+        delete = QAction("Delete", self.earlier)
+        delete.setShortcut(QKeySequence.Delete)
+        delete.setShortcutContext(Qt.WidgetShortcut)
+        delete.triggered.connect(self.delete_scans)
+        self.earlier.addAction(delete)                 # with the Delete key, and with a right click on the list
+        self.earlier.setContextMenuPolicy(Qt.ActionsContextMenu)
+        self.delete = button("Delete", self.delete_scans, "link", 'Deletes the chosen scans from the list. They go to '
+                             'the folder "old" in 3D-Scans, so nothing is lost')
         self.card = Card("", row(label("Result", "head"), None, self.open_folder), self.size, self.facts, self.name,
                          row(*((b, 1) for b in self.save)), gap=8)
         left = scroll(holder(column(
             Card("", self.go, self.fast, row(*((v, 1) for v in self.views), gap=6), self.why, self.exposure, gap=9), self.card,
-            (Card("Earlier scans", (self.earlier, 1), gap=8), 1), gap=12)), BACK)
+            (Card("", row(label("Earlier scans", "head"), None, self.delete), (self.earlier, 1), gap=8), 1), gap=12)),
+            BACK)
         left.setFixedWidth(340)
 
         self.view = View3D()
@@ -1345,12 +1358,13 @@ class ScanPage(Page):
             ("Tilted", "tilted"), ("Top", "top"), ("Front", "front"), ("Side", "side"))]
         self.colour = Choice([("Height", "height"), ("Photo", "photo"), ("Plain", "plain")], self.view.set_colour, "height")
         self.table = tick("Show table", True, self.view.show_table)
+        self.scales = tick("Show scales", True, self.view.show_scales, "Scales in mm along the edges of the object")
         self.measure = button("Measure", None)
         self.measure.setCheckable(True)
         self.measure.toggled.connect(self.set_measuring)
         self.hint = label("", "faint")
         self.set_measuring(False)
-        self.tools = holder(row(*self.look, 14, self.colour, 14, self.table, None, self.measure, gap=5))
+        self.tools = holder(row(*self.look, 14, self.colour, 14, self.table, 10, self.scales, None, self.measure, gap=5))
         self.body.addLayout(row(left, (column((self.view, 1), self.tools, self.hint, gap=10), 1), gap=14))
         rig.live.connect(self.show_live)
         self.list_scans()
@@ -1380,7 +1394,7 @@ class ScanPage(Page):
 
     def show_result(self, result):
         self.result = result
-        self.view.show_surface(result.corners, result.shade, result.faces, result.normals)
+        self.view.show_surface(result.corners, result.shade, result.faces, result.normals, result.box)
         if result.size:
             self.size.setText("{:.0f} × {:.0f} × {:.1f} mm".format(*result.size))
         else:
@@ -1396,6 +1410,8 @@ class ScanPage(Page):
         self.refresh()
 
     def rename(self):
+        if not self.result:                            # it was deleted
+            return
         folder = self.rig.rename(self.result.folder, self.name.text())
         if folder != self.result.folder:
             self.result.folder = folder
@@ -1415,6 +1431,35 @@ class ScanPage(Page):
     def open_scan(self, folder):
         if not self.rig.busy:
             self.rig.open_scan(folder, self.show_result)
+
+    def clicked_scan(self, item):
+        if not QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):   # those choose several
+            self.open_scan(item.data(Qt.UserRole))
+
+    def chosen_changed(self):
+        self.delete.setEnabled(not self.rig.busy and bool(self.earlier.selectedItems()))
+
+    def delete_scans(self):
+        chosen = self.earlier.selectedItems()
+        if not chosen or self.rig.busy:
+            return
+        question = (f"Delete the scan {chosen[0].text().strip()}? It goes" if len(chosen) == 1 else
+                    f"Delete these {len(chosen)} scans? They go")
+        if QMessageBox.question(self, "Delete", f'{question} to the folder "old" in 3D-Scans, so you can still get '
+                                f'{"it" if len(chosen) == 1 else "them"} back.') != QMessageBox.Yes:
+            return
+        for item in chosen:
+            folder = item.data(Qt.UserRole)
+            try:
+                self.rig.put_away(folder)
+            except OSError as error:
+                self.rig.report(error)
+                break
+            if self.result and folder == self.result.folder:
+                self.result = None
+                self.view.clear()
+        self.list_scans()
+        self.rig.changed.emit()
 
     def save_as(self, kind):
         name = os.path.join(os.path.expanduser("~"), f"{os.path.basename(self.result.folder)}.{kind}")
@@ -1437,6 +1482,7 @@ class ScanPage(Page):
         self.card.setEnabled(not rig.busy)
         self.tools.setEnabled(bool(self.result))
         self.earlier.setEnabled(not rig.busy)
+        self.chosen_changed()
 
 
 # ---------- the window ----------
