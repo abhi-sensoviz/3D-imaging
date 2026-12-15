@@ -1,0 +1,1083 @@
+"""The scanner without its window: the light, the cameras, and every job that takes time.
+
+Nothing here waits in the thread of the window. Commands for the light run one after the other in one
+thread ("lane"), everything that needs the cameras or calculates in a second one. Results come back as signals.
+"""
+import datetime
+import glob
+import json
+import os
+import queue
+import re
+import threading
+import traceback
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
+from serial.tools import list_ports
+
+import capture
+import scan3d
+from capture import FRAME_US
+from patterns import CALIBRATION_COLUMNS, CALIBRATION_ROWS, SCAN_COLUMNS, SETS, flat
+from projector import FIXED_CARDS, FRAMES, LAST_WRITABLE_SLOT, MODES, LightLost, Projector
+
+SLOTS = LAST_WRITABLE_SLOT + 1
+WHITE = 0x30                                           # in the list of the vendor, but see put_up
+OTHER_CAMERAS = "taken with other cameras, or with left and right swapped"
+# How to hold the calibration board, as seen from the light. In words, then moved right, down and away (1 = the width
+# of the board), then turned around these three directions (degrees).
+BOARD_POSITIONS = (
+    ("Flat, in the middle, facing the light", (0, 0, 0), (0, 0, 0)),
+    ("Left side nearer to the light", (0, 0, 0), (0, -25, 0)),
+    ("Right side nearer to the light", (0, 0, 0), (0, 25, 0)),
+    ("Top edge nearer to the light", (0, 0, 0), (25, 0, 0)),
+    ("Bottom edge nearer to the light", (0, 0, 0), (-25, 0, 0)),
+    ("In the top left corner, left side nearer", (-0.24, -0.1, 0), (8, -20, 0)),
+    ("In the top right corner, right side nearer", (0.24, -0.1, 0), (8, 20, 0)),
+    ("In the bottom left corner, left side nearer", (-0.24, 0.1, 0), (-8, -20, 0)),
+    ("In the bottom right corner, right side nearer", (0.24, 0.1, 0), (-8, 20, 0)),
+    ("Whole board nearer, and tip the top edge to the light", (0, 0, -0.2), (20, 0, 0)),
+    ("Whole board farther away, and tip the bottom edge to the light", (0, 0, 0.2), (-20, 0, 0)),
+    ("Turned like a steering wheel, left side nearer", (0, 0, 0), (0, -20, 15)),
+    ("Turned the other way, right side nearer", (0, 0, 0), (0, 20, -15)))
+
+
+class Stopped(Exception):
+    """The user pressed Stop."""
+
+
+def board_turn(angles):
+    """The rotation matrix for the angles of a board position."""
+    turn = np.eye(3)
+    for axis, angle in zip(np.eye(3), angles):
+        turn = turn @ cv2.Rodrigues(np.radians(angle) * axis)[0]
+    return turn
+
+
+def serial_ports():
+    """The serial ports that exist. Linux also lists up to 32 built-in ones that are not there: their type is 0."""
+    def real(port):
+        try:
+            with open(f"/sys/class/tty/{port.name}/type") as f:
+                return port.vid or f.read().strip() != "0"
+        except OSError:
+            return True
+    return [p for p in list_ports.comports() if real(p)]
+
+
+def card_names(name):
+    """What the cards of a set show, in words."""
+    def steps(sets, kind):
+        return [f"{count} {kind} stripe{'s' if count > 1 else ''}, step {k + 1} of {n}"
+                for count, n in sets for k in range(n)]
+    if name == "scan":
+        return ["White", "Black"] + steps(SCAN_COLUMNS, "vertical")
+    if name == "calibration":
+        return ["White"] + steps(CALIBRATION_COLUMNS, "vertical") + steps(CALIBRATION_ROWS, "horizontal")
+    if name == "ramp":
+        return [f"Grey {round(255 * k / 20)}" for k in range(21)]
+    if name == "lines":
+        return ([f"3 vertical lines, {width} pixels wide" for width in range(220, 0, -20)]
+                + [f"3 horizontal lines, {width} pixels wide" for width in range(123, 3, -12)])
+    return (steps(((40, 4), (34, 4), (29, 4), (128, 4)), "vertical")
+            + [f"Gray code, bit {bit}" for bit in range(6, -1, -1)])
+
+
+class Lane(QObject):
+    """Runs jobs one after the other in a thread of its own, and reports back in the thread of the window."""
+    report = Signal(object, object)
+
+    def __init__(self):
+        super().__init__()
+        self.report.connect(self.deliver, Qt.QueuedConnection)
+        self.jobs = queue.SimpleQueue()
+        self.thread = threading.Thread(target=self.work, daemon=True)
+        self.thread.start()
+
+    def run(self, job, done, failed):
+        self.jobs.put((job, done, failed))
+
+    def work(self):
+        while (item := self.jobs.get()) is not None:
+            job, done, failed = item
+            try:
+                value, then = job(), done
+            except BaseException as error:             # scan3d stops with SystemExit, so catch that too
+                value, then = error, failed
+            self.report.emit(then, value)
+
+    def deliver(self, then, value):
+        then(value)
+
+    def close(self):
+        self.jobs.put(None)
+        self.thread.join(5)
+
+
+class Memory:
+    """What this program has stored in the light. The light itself cannot be asked. set: the name of the complete set that
+    was stored since the light was connected, or ""."""
+
+    def __init__(self, path):
+        self.path, self.set, self.slots = path, "", [None] * SLOTS
+        try:
+            with open(path) as f:
+                saved = json.load(f)["slots"]
+            self.slots = [s and SimpleNamespace(name=s[0], card=(s[1], bytes.fromhex(s[2]))) for s in saved]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def put(self, slot, name, card):
+        self.slots[slot] = SimpleNamespace(name=name, card=card)
+
+    def save(self):
+        with open(self.path, "w") as f:
+            json.dump({"slots": [s and (s.name, s.card[0], s.card[1].hex()) for s in self.slots]}, f)
+
+
+class Rig(QObject):
+    changed = Signal()                                 # the state below is different now
+    message = Signal(str, str)                         # kind ("info", "good", "warning", "error") and text
+    progress = Signal(str, float)                      # what is going on, and how far: 0 to 1, or -1
+    packet = Signal(object, object)                    # bytes sent to the light, and its answer
+    live = Signal(object)                              # one view per camera, see look()
+
+    def __init__(self, folder, demo=False):
+        super().__init__()
+        os.makedirs(folder, exist_ok=True)
+        self.folder, self.room = folder, None
+        if demo:
+            from demo import Room
+            self.room = Room()
+        self.settings = QSettings(os.path.join(folder, "settings.ini"), QSettings.IniFormat)
+        self.light_lane, self.camera_lane = Lane(), Lane()
+        self.lock = threading.RLock()                  # only one thread talks to the light
+        self.busy, self.stopping = "", threading.Event()
+
+        self.light, self.ports, self.answers, self.tries, self.asking = None, [], 0, 0, False
+        self.connecting, self.wanted, self.trouble = False, True, ""
+        self.port = self.settings.value("light/port", "", str)
+        self.hardware = self.settings.value("light/hardware", "", str)           # which device that port was
+        self.led, self.shown, self.playing = True, None, False
+        self.white_at = None                           # the slot that has the white picture, if it is certain
+        self.mode = self.settings.value("light/mode", MODES["normal"], int)
+        self.long = self.settings.value("light/long", False, bool)               # commands with 11 bytes
+        self.packet.connect(self.heard)
+        self.waiting = set()                           # see latest()
+        self.brightness = self.settings.value("light/brightness", 150, int)
+        self.start_card = self.settings.value("light/start_card", -1, int)
+        self.memory = Memory(os.path.join(folder, "light_memory.json"))
+        if demo:                                       # the pretend light keeps its pictures, like a real one
+            for slot, (card, name) in enumerate(zip(SETS["factory"](), card_names("factory"))):
+                if self.memory.slots[slot]:
+                    self.room.light.slots[slot] = self.memory.slots[slot].card
+                else:
+                    self.memory.put(slot, name, card)
+
+        self.found, self.searching, self.cameras, self.no_camera = [], "", [None, None], ""
+        self.names = [self.settings.value(f"cameras/{side}", "", str) for side in scan3d.CAMERAS]
+        self.exposure = self.settings.value("cameras/exposure", 3, int)          # in frames of 1/120 s
+        self.fast_frames = self.settings.value("cameras/fast_frames", 1, int)
+        self.live_on, self.live_waiting, self.misses, self.board = False, False, 0, None
+        self.mark_bright = True
+
+        self.boards, self.calibration = {}, self.load_calibration()
+        self.check = self.settings.value("calibration/check", 0.0, float)
+
+        self.player = QTimer(self, timerType=Qt.PreciseTimer, timeout=lambda: self.next_picture())
+        self.timer = QTimer(self, interval=2000, timeout=self.look_for_light)
+        self.timer.start()
+        self.camera_timer = QTimer(self, interval=5000, timeout=self.look_again)
+        self.camera_timer.start()
+        QTimer.singleShot(0, self.look_for_light)
+        QTimer.singleShot(0, self.look_for_cameras)
+
+    def close(self):
+        for timer in (self.timer, self.camera_timer, self.player):
+            timer.stop()
+        self.live_on = False
+        self.stopping.set()
+        self.camera_lane.run(self.close_cameras, lambda _: None, lambda _: None)
+        self.camera_lane.close()
+        self.light_lane.close()
+        if self.light:
+            self.light.serial.close()
+        self.settings.sync()
+
+    # ---------- jobs ----------
+    def begin(self, text):
+        self.stop_playing()
+        self.stopping.clear()
+        self.busy = text
+        self.progress.emit(text, -1)
+        self.changed.emit()
+
+    def finish(self, kind="", text=""):
+        self.busy = ""
+        self.changed.emit()
+        if text:
+            self.message.emit(kind, text)
+        self.next_live()
+
+    def failed(self, error):
+        """A job has stopped early."""
+        self.busy = ""
+        self.report(error)
+        self.next_live()
+
+    def report(self, error):
+        """Say what went wrong."""
+        if isinstance(error, LightLost):
+            self.light_lost()
+        elif isinstance(error, Stopped):
+            self.message.emit("info", "Stopped.")
+        elif isinstance(error, (RuntimeError, SystemExit, ValueError)):
+            text = str(error)
+            self.message.emit("error", text[:1].upper() + text[1:])
+        elif isinstance(error, OSError) and error.filename:
+            self.message.emit("error", f"{error.strerror}: {error.filename}")
+        else:
+            with open(os.path.join(self.folder, "log.txt"), "a") as log:
+                print(datetime.datetime.now(), *traceback.format_exception(error), file=log)
+            self.message.emit("error", f"Something went wrong, please try again. The details are in {log.name} "
+                                       f"({type(error).__name__}: {error})")
+        self.changed.emit()
+
+    def step_done(self, text, part):
+        """Called by background jobs between two steps."""
+        self.progress.emit(text, part)
+        if self.stopping.is_set():
+            raise Stopped
+
+    # ---------- finding the light ----------
+    def look_for_light(self):
+        if self.busy or self.connecting:
+            return
+        if self.room:
+            if not self.light:
+                self.connect_light("demo")
+            return
+        self.light_lane.run(serial_ports, self.ports_found, self.report)
+
+    def ports_found(self, ports):
+        before, self.ports = [p.device for p in self.ports], ports
+        names = [p.device for p in ports]
+        usual = self.suggested_port()
+        if self.light and self.port not in names:
+            self.light_lost()
+        elif self.light and not self.answered and usual not in before + ["", self.port]:
+            self.settings.setValue("light/port", usual)
+            self.disconnect_light()                    # the port in use never answered, and now the right one has come
+            self.message.emit("info", f"The cable of the light seems to be at {usual}. Press Connect.")
+        elif not self.light and self.wanted and not self.connecting:
+            same = [p.device for p in ports if p.hwid == self.hardware and (p.vid or p.device == self.port)]
+            if same:                                   # only this device: another one could start to move. After the
+                self.connect_light(same[0])            # cable was out, its port can have another name
+        elif self.light and not self.busy and not self.playing:
+            if not self.answers and (self.answered or self.tries < 5):
+                self.tries += 1                        # perhaps it is still starting, or switched off
+                self.hello()
+            elif self.answers and self.start_card >= 0:            # to notice when it is switched off and on
+                self.do(lambda light: light.brightness(self.brightness))
+        if names != before:
+            self.changed.emit()
+
+    def suggested_port(self):
+        """The port that looks like the projector: its serial chip is a CH340 with USB number 1a86."""
+        return next((p.device for p in self.ports if p.vid == 0x1A86), "")
+
+    def connect_light(self, port):
+        self.port, self.connecting, self.wanted, self.tries, self.shown = port, True, True, 0, None
+        self.hardware = next((p.hwid for p in self.ports if p.device == port), "")
+        self.answered = self.settings.value("light/answered", "", str) == self.hardware != ""     # now, or any time before
+        self.changed.emit()
+
+        def job():
+            light = Projector(self.room.light if self.room else port)
+            light.watch, light.long = self.packet.emit, self.long
+            try:
+                return light, self.greet(light)
+            except BaseException:
+                light.serial.close()
+                raise
+        self.light_lane.run(job, self.light_ready, self.light_refused)
+
+    def greet(self, light):
+        """The first commands, so that the light does what the window says. Returns how many were answered."""
+        self.led = self.led or self.start_card >= 0    # a start picture is of no use in the dark
+        replies = [light.mode(self.mode), light.led(self.led), light.brightness(self.brightness)]
+        if not self.answers:                           # what another program has stored meanwhile is not known
+            self.white_at, self.memory.set = None, ""
+        if self.start_card >= 0 and self.shown in (None, self.start_card):     # not if another one was chosen meanwhile
+            replies.append(self.put_up(light, self.start_card))
+            self.shown = self.start_card
+        return sum(bool(r) for r in replies)
+
+    def greeted(self, answers):
+        self.asking = False
+        if answers:
+            self.message.emit("good", "The light is on and answers.")
+            self.it_answers(answers)
+        self.changed.emit()
+
+    def it_answers(self, answers):
+        self.answers, self.answered = answers, True
+        self.settings.setValue("light/answered", self.hardware)
+        if self.live_on and self.shown in (None, self.start_card):             # the cameras need light
+            self.show(WHITE)
+
+    def hello(self):
+        if not self.asking:
+            self.asking = True
+            self.do(self.greet, self.greeted)
+
+    def heard(self, packet, answer):
+        """Called after every command. Finds out if the light has been switched off or on."""
+        if self.light and answer and not self.answers:
+            self.hello()
+        elif self.light and self.answers and not answer and not self.asking and packet[2] != 0x07:   # play never waits
+            self.asking = True
+            self.do(lambda light: light.brightness(self.brightness), self.still_there)
+
+    def ask(self, light):
+        """Background: stop the job if the light is switched off. Some lights never answer, then this does nothing."""
+        if self.answered and not light.brightness(self.brightness):
+            raise RuntimeError("the light does not answer. Is its 12 V power on?")
+
+    def still_there(self, reply):
+        self.asking = False
+        if not reply and self.light and self.answers:
+            self.answers, self.shown = 0, None
+            self.message.emit("warning", "The light does not answer any more. Was it switched off? "
+                                         "I set it up again as soon as it answers.")
+            self.changed.emit()
+
+    def light_ready(self, result):
+        self.light, self.answers = result
+        self.connecting, self.trouble, self.asking = False, "", False
+        if self.answers or not self.port.startswith("/dev/ttyS"):  # if a built-in port is silent, it is the wrong one
+            self.settings.setValue("light/port", self.port)
+            self.settings.setValue("light/hardware", self.hardware)
+        if self.answers:
+            self.message.emit("good", "The light is connected.")
+            self.it_answers(self.answers)
+        else:
+            self.message.emit("warning", "The port is open, but the light does not answer. Is its 12 V power on? Press "
+                                         "White: if the picture changes, all is well. If not, press Disconnect and "
+                                         "choose another port.")
+        self.changed.emit()
+
+    def light_refused(self, error):
+        self.connecting = False
+        text = str(error)
+        if "Permission" in text:
+            text = ("You have no permission to use the serial port. Run this once in a terminal, then log out and in: "
+                    "sudo usermod -aG dialout $USER")
+        elif "lock" in text or "busy" in text.lower():
+            text = (f"Another program uses {self.port}. Close your old control panel, then this program connects "
+                    "by itself.")
+        else:
+            text = f"Cannot open {self.port}: {text}"
+        if text != self.trouble:
+            self.trouble = text
+            self.message.emit("error", text)
+        self.changed.emit()
+
+    def light_lost(self):
+        if self.light:
+            self.light.serial.close()
+        self.light, self.answers, self.shown = None, 0, None
+        self.stop_playing()
+        self.message.emit("warning", "The light is gone. Check its power and the USB cable. I keep looking for it.")
+        self.changed.emit()
+
+    def disconnect_light(self):
+        """Give the port free for another program."""
+        self.stop_playing()
+        light, self.light, self.answers, self.wanted = self.light, None, 0, False
+        self.light_lane.run(light.serial.close, lambda _: None, lambda _: None)
+        self.message.emit("info", "Disconnected. Other programs can use the light now. To use it here again, press "
+                                  "Connect.")
+        self.changed.emit()
+
+    # ---------- commands for the light ----------
+    def do(self, job, done=None):
+        """Let job(light) run in the background."""
+        if not self.light:
+            self.waiting.clear()
+            self.message.emit("warning", "The light is not connected yet. See the Light page.")
+            return
+
+        def run(light=self.light):
+            with self.lock:
+                return job(light)
+        self.light_lane.run(run, done or (lambda _: None), self.report)
+
+    def latest(self, name, job):
+        """For a slider that moves or a button that is held down: while one such job still waits, do not add more."""
+        if name in self.waiting:
+            return
+        self.waiting.add(name)
+
+        def run(light):
+            self.waiting.discard(name)
+            job(light)
+        self.do(run)
+
+    def set_led(self, on):
+        self.led = on
+        self.do(lambda light: light.led(on))
+        self.changed.emit()
+
+    def set_brightness(self, value):
+        self.brightness = value
+        self.settings.setValue("light/brightness", value)
+        self.changed.emit()
+        self.latest("brightness", lambda light: light.brightness(self.brightness))
+
+    def set_colour(self, number):
+        self.do(lambda light: light.colour(number))
+
+    def set_mode(self, value):
+        self.mode = value
+        if value in (MODES["normal"], MODES["normal-auto-off"]):     # test modes are not for every day
+            self.settings.setValue("light/mode", value)
+        self.do(lambda light: light.mode(value))
+        self.changed.emit()
+
+    def set_long(self, on):
+        """Send all commands with 11 bytes instead of 10."""
+        self.long = on
+        self.settings.setValue("light/long", on)
+        if self.light:
+            self.light.long = on
+        self.changed.emit()
+
+    def turn_focus(self, steps):
+        self.latest("focus", lambda light: light.focus(steps))
+
+    def set_start_card(self, slot):
+        self.start_card = slot
+        self.settings.setValue("light/start_card", slot)
+
+    def show(self, slot):
+        self.stop_playing()
+        if not self.led:                               # nobody wants to see a picture in the dark
+            self.set_led(True)
+        self.shown = slot
+        self.do(lambda light: self.put_up(light, slot), lambda _: self.changed.emit())
+        self.changed.emit()
+
+    def put_up(self, light, number):
+        """Background: show a picture. White is always one that this program has stored, because some lights show stripes
+        as number 0x30. It goes into slot 0, where the sets for scan and calibration have it too, or into slot 20 if
+        slot 0 is known to have another picture."""
+        if number == WHITE:
+            if self.white_at is None:
+                first = self.memory.slots[0]
+                self.fill(light, "", [flat(255)], ["White"], 20 if first and first.card != flat(255) else 0, lambda *_: None)
+            number = self.white_at
+        return light.show(number)
+
+    def show_next(self, step):
+        """The next or the previous stored picture."""
+        now = self.shown if self.shown is not None and self.shown < SLOTS else (-1 if step > 0 else SLOTS)
+        self.show((now + step) % SLOTS)
+
+    def send(self, packet):
+        """Send a ready-made packet, and remember what it changes."""
+        self.stop_playing()
+        what, value = packet[2], packet[3]
+        if what == 0x01:
+            self.shown = value if value != WHITE else None
+        elif what == 0x02:
+            self.brightness = min(value, 249)
+        elif what == 0x04:
+            self.mode = value
+        elif what == 0x07:
+            self.shown = None
+        elif what == 0x08:
+            self.led = bool(value)
+        self.do(lambda light: light.send(packet))
+        self.changed.emit()
+
+    def title(self, slot):
+        """What a slot shows, in words."""
+        if slot in FIXED_CARDS:
+            return FIXED_CARDS[slot]
+        if slot is None or slot >= SLOTS:
+            return "unknown"
+        return self.memory.slots[slot].name if self.memory.slots[slot] else "not known, stored by another program"
+
+    # ---------- playing ----------
+    def play(self, first, count, seconds, repeat):
+        """seconds: time per picture. Up to 0.25 s the light runs by itself. For longer times the PC changes
+        the picture."""
+        self.stop_playing()
+        frames = round(seconds * 120)
+        self.playing, self.shown = True, None
+        self.sequence = SimpleNamespace(first=first, count=count, frames=frames, repeat=repeat, at=0)
+        if frames in FRAMES:
+            self.player.setInterval(max(8, int(1000 * count * frames / 120 * 0.975)))
+        else:
+            self.player.setInterval(int(1000 * seconds))
+        self.next_picture()
+        if self.playing:
+            self.player.start()
+        self.changed.emit()
+
+    def next_picture(self):
+        s = self.sequence
+        if s.at and not s.repeat and (s.frames in FRAMES or s.at == s.count):
+            self.stop_playing()
+        elif s.frames in FRAMES:
+            s.at = 1
+            self.do(lambda light: light.play(s.count, s.frames, s.first))
+        else:
+            slot, s.at = s.first + s.at % s.count, s.at + 1
+            self.do(lambda light: light.show(slot))
+        if not self.light:
+            self.playing = False
+            self.player.stop()
+
+    def now_playing(self):
+        s = self.playing and self.sequence
+        return s and f"Playing slots {s.first} to {s.first + s.count - 1}{', again and again' if s.repeat else ''}"
+
+    def stop_playing(self):
+        if self.playing:
+            self.playing = False
+            self.player.stop()
+            self.changed.emit()
+
+    # ---------- storing ----------
+    def store(self, name, cards, names, first=0, then=None):
+        """Write cards into the light. name: the set they belong to, or "" for a picture of your own."""
+        if not self.light:
+            self.message.emit("warning", "The light is not connected yet. See the Light page.")
+            return
+        self.begin("Storing pictures in the light")
+        self.shown = None
+
+        def job(light=self.light):
+            with self.lock:
+                self.fill(light, name, cards, names, first, self.step_done)
+
+        def done(_):
+            self.shown = 0
+            self.finish("good", f"Stored {len(cards)} pictures in the light." if len(cards) > 1 else
+                                f"Stored in slot {first}.")
+            if then:
+                then()
+        self.light_lane.run(job, done, self.failed)
+
+    def fill(self, light, name, cards, names, first, tell):
+        old = SETS[self.memory.set]() if self.memory.set else []
+        if first < len(old) and cards != old[first:first + len(cards)]:
+            self.memory.set = ""                       # some pictures of the old set are overwritten
+        try:
+            for slot, reply in light.store(cards, first, hold=0.02 if self.room else 1.0):
+                if not reply:
+                    self.ask(light)
+                k = slot - first
+                self.memory.put(slot, names[k], cards[k])
+                if cards[k] == flat(255):
+                    self.white_at = slot
+                elif slot == self.white_at:
+                    self.white_at = None
+                tell(f"Storing picture {k + 1} of {len(cards)} in the light", (k + 1) / len(cards))
+            self.memory.set = name or self.memory.set
+        finally:
+            self.memory.save()
+
+    # ---------- cameras ----------
+    def look_for_cameras(self):
+        if self.searching or self.busy:
+            return
+        self.searching = "Searching ..."
+        self.changed.emit()
+        search = (lambda: ["Demo camera A", "Demo camera B"]) if self.room else capture.camera_names
+        self.camera_lane.run(search, self.cameras_found, self.cameras_failed)
+
+    def look_again(self):
+        """While a page with live pictures is open: wait for the cameras that were used last time."""
+        if self.live_on and any(self.names) and not any(self.cameras):
+            self.look_for_cameras()
+
+    def cameras_failed(self, error):
+        """The reason is shown in place of the pictures until a camera works."""
+        self.searching, self.no_camera = "", str(error)[:1].upper() + str(error)[1:]
+        self.changed.emit()
+
+    def cameras_found(self, names):
+        self.found, self.searching = names, ""
+        if self.room and not any(self.names):
+            self.names = names
+        wanted = [n for n in self.names if n]
+        missing = [n for n in wanted if n not in names]
+        if missing or not wanted:
+            self.no_camera = (f"The camera {missing[0]} is not connected now. Check its cable and its power, or choose "
+                              "other cameras." if names and missing else "")
+        elif not any(self.cameras):
+            self.open_cameras(*self.names)             # the same ones as last time
+        self.changed.emit()
+
+    def close_cameras(self):
+        cameras, self.cameras = self.cameras, [None, None]
+        for camera in cameras:
+            if camera:
+                camera.close()
+
+    def open_cameras(self, left, right):
+        """Use these cameras from now on. An empty name means no camera on this side."""
+        self.names, self.searching = [left, right], "Connecting ..."
+        self.changed.emit()
+
+        def job():
+            self.close_cameras()
+            opened = [None, None]
+            try:
+                for k, name in enumerate(self.names):
+                    if name:
+                        opened[k] = self.new_camera(name)
+                        opened[k].start("Software", self.exposure * FRAME_US)
+            except Exception as error:
+                for camera in opened:
+                    if camera:
+                        camera.close()
+                raise RuntimeError(f"cannot use the camera {name}. Is it open in another program, such as MVS or pylon "
+                                   f"Viewer? Then close it there. ({error})")
+            self.cameras = opened
+            if self.room:
+                self.room.light.cameras = [c for c in opened if c]
+
+        def done(_):
+            for side, name in zip(scan3d.CAMERAS, self.names):
+                self.settings.setValue(f"cameras/{side}", name)
+            self.searching, self.no_camera, self.misses = "", "", 0
+            self.changed.emit()
+            self.next_live()
+        self.camera_lane.run(job, done, self.cameras_failed)
+
+    def new_camera(self, name):
+        if self.room:
+            from demo import VirtualCamera
+            return VirtualCamera(self.room, int(name.endswith("B")))
+        return capture.Camera(name)
+
+    def set_exposure(self, frames):
+        self.exposure = frames
+        self.settings.setValue("cameras/exposure", frames)
+        self.camera_lane.run(self.restart_cameras, lambda _: None, self.report)
+        self.changed.emit()
+
+    def restart_cameras(self):
+        for camera in self.cameras:
+            if camera:
+                camera.start("Software", self.exposure * FRAME_US)
+
+    # ---------- live pictures ----------
+    def set_live(self, on, board=None):
+        """board: (columns, rows) of inner corners to look for, or None."""
+        self.live_on, self.board = on, board
+        self.next_live()
+
+    def next_live(self):
+        if not self.live_on or self.live_waiting or self.busy or not any(self.cameras):
+            return
+        self.live_waiting = True
+
+        def job(board=self.board, mark=self.mark_bright):
+            for camera in self.cameras:
+                if camera:
+                    camera.fire()
+            return [camera and look(camera.grab(), board, mark) for camera in self.cameras]
+        self.camera_lane.run(job, self.live_arrived, self.live_failed)
+
+    def live_arrived(self, views):
+        self.live_waiting = False
+        self.misses = self.misses + 1 if any(c and not v for c, v in zip(self.cameras, views)) else 0
+        if self.misses == 3:
+            self.message.emit("warning", "A camera sends no pictures. Check its cable, then press Search again.")
+        if self.live_on:
+            self.live.emit(views)
+        QTimer.singleShot(15, self.next_live)
+
+    def live_failed(self, error):
+        self.live_waiting = False
+        self.misses += 1
+        if self.misses < 3:                            # a picture may arrive incomplete now and then
+            QTimer.singleShot(300, self.next_live)
+            return
+        self.misses = 0
+        self.camera_lane.run(self.close_cameras, lambda _: self.changed.emit(), self.report)
+        self.message.emit("error", f"A camera stopped working. Check its cable, then press Search again. ({error})")
+
+    def ready_to_photograph(self):
+        if not self.light:
+            self.message.emit("warning", "The light is not connected yet. See the Light page.")
+        elif not any(self.cameras):
+            self.message.emit("warning", "No camera is connected yet. See the Cameras page.")
+        else:
+            return not self.busy
+        return False
+
+    def photograph(self, name, fast=False):
+        """Background: show every picture of a set and photograph it. Returns one list of pictures per camera."""
+        light, cameras, cards = self.light, [c for c in self.cameras if c], SETS[name]()
+        with self.lock:
+            if self.mode in (MODES["test"], MODES["test-auto-off"]):
+                self.mode = MODES["normal"]
+            light.mode(self.mode)
+            light.brightness(self.brightness)          # it may have been without power since the last time
+            if not light.led(True):
+                self.ask(light)
+            self.led, known = True, self.memory.set == name
+            try:
+                if not known:
+                    self.shown = None
+                    self.fill(light, name, cards, card_names(name), 0, self.step_done)
+                if fast:
+                    images = self.photograph_fast(light, cameras, len(cards))
+                else:
+                    images = capture.step(light, cameras, len(cards), lambda k: self.step_done(
+                        f"Photographing picture {k + 1} of {len(cards)}", k / len(cards)))
+            finally:
+                self.put_up(light, WHITE)
+                self.shown = WHITE
+            if all(starts_white(pictures) for pictures in images):
+                return capture.same_size(images)
+            self.memory.set = ""
+            if known:
+                return self.photograph(name, fast)
+            raise RuntimeError("the light does not show the pictures that this program has just stored. Switch it off "
+                               "and on, then try again")
+
+    def photograph_fast(self, light, cameras, count):
+        """The light triggers the cameras. If a camera is too slow, try again with more time per picture."""
+        try:
+            for frames in (n for n in FRAMES if n > self.exposure and n >= self.fast_frames):
+                for camera in cameras:
+                    camera.start(None, self.exposure * FRAME_US)
+                self.step_done(f"Fast scan, {1000 * frames / 120:.0f} ms per picture", -1)
+                try:
+                    images = capture.play(light, cameras, count, frames)
+                except capture.MissedPulses as missed:
+                    if missed.none:
+                        raise RuntimeError("No trigger pulse arrived. Check the trigger wire between light and camera, "
+                                           "or switch off Fast scan")
+                    problem = missed
+                    continue
+                self.fast_frames = frames
+                return images
+            raise problem
+        finally:
+            self.restart_cameras()
+
+    def find_exposure(self):
+        """The longest exposure at which the white picture is not too bright."""
+        if not self.ready_to_photograph():
+            return
+        self.begin("Finding the best exposure")
+
+        def job():
+            def brightest(frames):
+                self.step_done("Finding the best exposure", -1)
+                pictures = []
+                for camera in self.cameras:
+                    if camera:
+                        camera.start("Software", frames * FRAME_US)
+                        camera.fire()
+                        pictures.append(camera.grab())
+                if any(p is None for p in pictures):
+                    raise RuntimeError("a camera sends no pictures. Check its cable")
+                return max(float(np.percentile(p, 99.5)) for p in pictures)
+            with self.lock:
+                self.light.led(True)
+                self.light.brightness(self.brightness)
+                self.put_up(self.light, WHITE)
+            self.led, self.shown = True, WHITE
+            try:
+                level = brightest(1)
+                frames = int(np.clip(225 / max(level, 1), 1, 12))
+                while frames > 1 and brightest(frames) > 240:
+                    frames -= 1
+                return frames, level
+            except BaseException:
+                self.restart_cameras()                 # with the exposure of before
+                raise
+
+        def done(result):
+            frames, level = result
+            self.set_exposure(frames)
+            if level > 240:
+                self.finish("warning", "Too bright even with the shortest exposure. Close the aperture of both lenses, to "
+                                       "about f/8, or lower the brightness. A few red spots on shiny metal do no harm.")
+            elif frames == 12 and level * 12 < 120:
+                self.finish("warning", "The picture is still dark. Raise the brightness of the light, or open the "
+                                       "lens aperture.")
+            else:
+                self.finish("good", f"Exposure set to {frames * FRAME_US / 1000:.0f} ms.")
+        self.camera_lane.run(job, done, self.failed)
+
+    # ---------- calibration ----------
+    def load_calibration(self):
+        path = os.path.join(self.folder, "calibration.npz")
+        try:
+            cal = dict(np.load(path))
+            cal["date"] = datetime.datetime.fromtimestamp(os.path.getmtime(path))
+            return cal if "error" in cal else None
+        except Exception:                              # there is none, or the file is damaged
+            return self.room and self.room.true_calibration()
+
+    def positions(self):
+        """The photographed board positions: folder, and for each side "" if it can be used, or the reason why not."""
+        out = []
+        for folder in sorted(glob.glob(os.path.join(glob.escape(self.folder), "calibration", "*", ""))):
+            try:
+                with open(os.path.join(folder, "board.json")) as f:
+                    board = json.load(f)
+                other = board.get("cameras", self.names) != self.names
+                out.append((folder, [OTHER_CAMERAS] if other else board["sides"]))
+            except Exception:                          # the file is missing or damaged
+                continue
+        return out
+
+    def take_board(self, cols, rows, done):
+        """Photograph the board where it is now. done(whites, corners, reasons) gets one item per camera, with the corners
+        as parts of the width and height of the picture."""
+        if not self.ready_to_photograph():
+            return
+        numbers = [int("".join(c for c in os.path.basename(f[:-1]) if c.isdigit()) or 0) for f, _ in self.positions()]
+        folder = os.path.join(self.folder, "calibration", f"pose{max(numbers, default=0) + 1:02d}")
+        self.begin("Photographing the board. Keep it still")
+
+        def look_for_board():
+            images = self.photograph("calibration")
+            self.progress.emit("Looking for the board in the pictures", -1)
+            corners, reasons = [], []
+            for path in capture.save(folder, images):
+                try:
+                    self.boards[path, cols, rows] = board = scan3d.find_board(path, cols, rows)
+                    corners.append(board[0] / board[2])
+                    reasons.append("")
+                except scan3d.NoBoard as problem:
+                    corners.append(None)
+                    reasons.append(str(problem))
+            return images, corners, reasons
+
+        def job():
+            images, corners, reasons = look_for_board()
+            if any(reason.startswith("wrong stripes") for reason in reasons):
+                self.memory.set = ""                   # so that they are stored again
+                images, corners, reasons = look_for_board()
+            with open(os.path.join(folder, "board.json"), "w") as f:
+                json.dump({"board": [cols, rows], "sides": reasons, "cameras": self.names}, f)
+            return [pictures[0] for pictures in images], corners, reasons
+
+        def arrived(result):
+            self.finish()
+            done(*result)
+        self.camera_lane.run(job, arrived, self.failed)
+
+    def place_error(self, folder):
+        """The error of a board position in the last calibration, in pixels, and if it was left out. Or None."""
+        cal, name = self.calibration or {}, os.path.basename(folder.rstrip(os.sep))
+        if name not in cal.get("places", ()) or os.path.getmtime(folder) > cal["date"].timestamp():
+            return None                                # not in it, or a new position that got the number of a removed one
+        k = list(cal["places"]).index(name)
+        return float(cal["place_errors"][k]), bool(cal["place_left_out"][k])
+
+    def put_away(self, path):
+        """Move a file or folder of pictures to the folder "old". Nothing is ever deleted."""
+        old = os.path.join(self.folder, "old")
+        os.makedirs(old, exist_ok=True)
+        path = path.rstrip(os.sep)
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H-%M-%S")
+        os.rename(path, os.path.join(old, f"{stamp} {os.path.basename(path)}"))
+        self.boards = {key: board for key, board in self.boards.items()
+                       if not (key[0] + os.sep).startswith(path + os.sep)}
+
+    def calculate(self, cols, rows, square):
+        self.begin("Calculating the calibration")
+
+        def say(line):
+            if line.startswith("  position"):
+                number, total = (int(word) for word in line.split()[1::2])
+                self.step_done(f"Looking for the board in position {number} of {total}", number / total)
+            elif line == "  calculating":
+                self.step_done("Calculating. This can take a minute", -1)
+
+        other = [os.path.basename(folder[:-1]) for folder, sides in self.positions() if OTHER_CAMERAS in sides]
+
+        def job():
+            cal = scan3d.calibrate(os.path.join(self.folder, "calibration"), cols, rows, square, say, self.boards, other)
+            path = os.path.join(self.folder, "calibration.npz")
+            np.savez(path + ".new.npz", **cal, names=np.array(self.names))
+            if os.path.exists(path):
+                self.put_away(path)
+            os.rename(path + ".new.npz", path)
+
+        def done(_):
+            self.calibration, self.check = self.load_calibration(), 0.0
+            self.settings.setValue("calibration/check", 0.0)
+            worst = max(float(v) for k, v in self.calibration.items() if k.startswith("error"))
+            if worst < 0.5:
+                self.finish("good", "Calibration finished and saved. You can scan now.")
+            else:
+                self.finish("warning", f"Calibration saved, but the lens error of {worst:.2f} pixels is high. Below "
+                                       "0.5 is good. Was the board still, flat and sharp in every position?")
+        self.camera_lane.run(job, done, self.failed)
+
+    def calibration_problem(self):
+        """Why the calibration cannot be used with the cameras in use now, or "" if it can."""
+        if not self.calibration:
+            return "Calibrate first. See the Calibrate page."
+        count = sum(c is not None for c in self.cameras)
+        if count != (2 if "K1" in self.calibration else 1):
+            return ("The calibration was made with two cameras, but only one is in use now. Connect the second one, or "
+                    "calibrate again." if count == 1 else
+                    "The calibration was made with one camera, but two are in use now. Calibrate again.")
+        if "names" in self.calibration and list(self.calibration["names"]) != self.names:
+            return ("The calibration was made with other cameras, or with left and right swapped. Choose the same "
+                    "cameras, or calibrate again.")
+        return ""
+
+    # ---------- scanning ----------
+    def scan(self, fast, done):
+        """Photograph the object and calculate its surface. done(result)"""
+        if not self.ready_to_photograph():
+            return
+        problem = self.calibration_problem()
+        if problem:
+            self.message.emit("warning", problem)
+            return
+        folder = os.path.join(self.folder, "scans", datetime.datetime.now().strftime("%Y-%m-%d %H-%M-%S"))
+        self.begin("Scanning")
+
+        def job():
+            try:
+                return self.one_scan(folder, fast)
+            except SystemExit as problem:              # perhaps a picture in the light is damaged: store them again
+                self.memory.set = ""
+                if not isinstance(problem, scan3d.WrongCards):
+                    raise
+                return self.one_scan(folder, fast)
+
+        def arrived(result):
+            self.settings.setValue("cameras/fast_frames", self.fast_frames)
+            check, too_high = result.facts.get("check", 0), result.facts.get("too_high", False)
+            if not self.check and not too_high:        # the first scan after a calibration
+                self.check = check
+                self.settings.setValue("calibration/check", check)
+            if too_high or check > max(3 * self.check, 0.05):
+                before = f"After the calibration it was {self.check:.3f} mm. " if self.check else ""
+                self.finish("warning", f"The check value is {check:.3f} mm. That is too high. {before}Something has moved, or "
+                                       "the picture is dark. If it stays high, calibrate again.")
+            else:
+                self.finish(*result.advice)
+            done(result)
+        self.camera_lane.run(job, arrived, self.failed)
+
+    def one_scan(self, folder, fast):
+        images = self.photograph("scan", fast)
+        self.step_done("Calculating the 3D points. This takes about 10 seconds", -1)
+        capture.save(folder, images)
+        points, grey, facts = scan3d.scan(folder, self.calibration)
+        self.step_done("Joining the points to a surface", -1)
+        scan3d.save_ply(os.path.join(folder, "points.ply"), points, grey)
+        cv2.imwrite(os.path.join(folder, "depth.tiff"), scan3d.depth_image(points, self.calibration))
+        corners, shade, faces = scan3d.surface(points, grey, self.calibration)
+        table = scan3d.find_table(corners)
+        corners = scan3d.upright(corners, table or (np.array([0.0, 0.0, -1.0]), float(corners[:, 2].max())))
+        np.savez(os.path.join(folder, "surface.npz"), corners=corners, shade=shade, faces=faces, table=bool(table),
+                 count=len(points), check=facts.get("check", np.nan))
+        advice = "good", "Scan finished."
+        bright = max(100 * float(np.mean(pictures[0] >= 250)) for pictures in images)
+        if bright > 3:
+            advice = "warning", (f"Scan finished, but {bright:.0f}% of the picture is too bright, so parts may be "
+                                 "missing. Use a shorter exposure.")
+        return describe_scan(folder, corners, shade, faces, bool(table), len(points), facts, advice)
+
+    def rename(self, folder, name):
+        """Give a scan a name. It stands after the date in the name of its folder. Returns the new folder."""
+        stamp, name = os.path.basename(folder)[:19], re.sub(r'[\\/:*?"<>|.]+', " ", name).strip()[:60]
+        new = os.path.join(os.path.dirname(folder), f"{stamp} {name}".strip())
+        try:
+            os.rename(folder, new)
+            return new
+        except OSError as error:
+            self.report(error)
+            return folder
+
+    def scans(self):
+        files = glob.glob(os.path.join(glob.escape(self.folder), "scans", "*", "surface.npz"))
+        return sorted((os.path.dirname(f) for f in files), reverse=True)
+
+    def open_scan(self, folder, done):
+        self.begin("Opening the scan")
+
+        def job():
+            s = np.load(os.path.join(folder, "surface.npz"))
+            check = float(s["check"])
+            facts = {} if np.isnan(check) else {"check": check}
+            return describe_scan(folder, s["corners"], s["shade"], s["faces"], bool(s["table"]), int(s["count"]), facts)
+
+        def arrived(result):
+            self.finish()
+            done(result)
+        self.camera_lane.run(job, arrived, self.failed)
+
+    def save_as(self, result, path, with_table):
+        """Save a scan as .stl (surface) or .ply (points)."""
+        self.begin("Saving")
+
+        def job():
+            if path.lower().endswith(".stl"):
+                faces = result.faces
+                if not with_table:
+                    faces = faces[(result.corners[:, 2][faces] >= 0.7).any(1)]
+                scan3d.save_stl(path, result.corners, faces)
+            else:
+                with open(os.path.join(result.folder, "points.ply"), "rb") as source:
+                    data = source.read()               # first all of it, because it can be the same file
+                with open(path, "wb") as target:
+                    target.write(data)
+        self.camera_lane.run(job, lambda _: self.finish("good", f"Saved {path}"), self.failed)
+
+
+def starts_white(pictures):
+    """Every set begins with a white picture, so none of the others can be brighter."""
+    small = [p[::4, ::4] for p in pictures]
+    return small[0].mean() >= 0.8 * np.max(small, axis=0).mean()
+
+
+def describe_scan(folder, corners, shade, faces, table, count, facts, advice=("", "")):
+    size = scan3d.object_size(corners) if table else None
+    return SimpleNamespace(folder=folder, corners=corners, shade=shade, faces=faces, table=table, count=count,
+                           facts=facts, size=size, advice=advice, normals=scan3d.corner_normals(corners, faces))
+
+
+def look(picture, board, mark_bright):
+    """A live picture made ready for the window: smaller, with too bright pixels in red, and some numbers."""
+    if picture is None:
+        return None
+    h, w = picture.shape
+    scale = min(1.0, 900 / w)
+    size = round(w * scale), round(h * scale)
+    small = cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
+    rgb = cv2.cvtColor(small, cv2.COLOR_GRAY2RGB)
+    too_bright = picture >= 250
+    if mark_bright:
+        rgb[cv2.resize(too_bright.astype(np.uint8) * 255, size, interpolation=cv2.INTER_AREA) > 60] = (255, 60, 50)
+    middle = picture[h // 4:3 * h // 4, w // 4:3 * w // 4]
+    corners = None
+    if board:
+        ok, corners = cv2.findChessboardCorners(
+            small, board, flags=cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_FAST_CHECK)
+        corners = corners.reshape(-1, 2) / size if ok else None
+    return SimpleNamespace(image=rgb, too_bright=100 * float(too_bright.mean()), level=float(np.percentile(middle, 99)),
+                           sharp=float(cv2.Laplacian(middle, cv2.CV_32F).std() / (middle.mean() + 4)), corners=corners)

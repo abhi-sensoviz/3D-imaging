@@ -1,0 +1,8 @@
+# Sends the start-up commands to the projector. Copy to /etc/systemd/system/
+# 0x16 is the slot of the pattern to show.
+[Unit]
+Description=Show the start pattern on the XX3D-013 projector
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/qualviz/Desktop/Development/Dlp-Light-3d/scan3d/projector.py /dev/projector startup 0x16 --brightness 150
