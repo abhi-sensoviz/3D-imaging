@@ -73,6 +73,22 @@ The result is a normal scan folder named `… combined`, in the place of the fir
 - **Fix:** `combine.table_surface` lays a curved (2nd order) surface through the lowest points, leaving out the object, and cuts 1 mm above it. The cut is more where the table points scatter more, at most 3 mm.
 - **After the fix, same 3 scans:** overlap 74 % and 87 %, gap 0.054–0.067 mm, size 62.7 × 20.3 × 10.1 mm. The demo result is unchanged.
 
+### Fix of 16 Dec, 14:00 (a scan turned the wrong way)
+
+- **Problem:** the scans 13:53:07 (flat), 13:55:23 and 13:55:43 (tilted about 27° to each side) combined into a part 75.6 mm long, with the slotted end at both ends. The real part is 61.5 mm long.
+  - The fit numbers looked good: overlap 94 % and 72 %, gap 0.055 and 0.063 mm.
+  - The third scan was placed turned 180° end to end and moved 13.5 mm.
+  - The part looks almost the same turned around: a long flat top and two similar long walls. The third scan showed the back wall, which no other scan showed. Turned around, that wall lay on the front wall of the second scan, so the wrong pose had as much overlap as the right one, and a smaller gap.
+- **Fix:** `combine.Seen` and `in_empty_space`.
+  - The light reached every measured point, so the space between the light and that point is empty.
+  - The light sits straight above the origin of the table frame, at height H. H follows from `depth.tiff`, which holds the same light pixels as `surface.npz` in the same order: depth = axis · (corner − light). It is 195.3 mm on the real rig and 440 mm in the demo. In a few older scans it is 191 mm, because another plane was taken as the table; that does not matter, as each scan is checked in its own frame.
+  - Every candidate pose is checked both ways: the share of this scan's points in space a fitted scan saw empty, and of the fitted scans' points in space this one saw empty.
+  - Measured on these scans: right poses 0.1–2 %, wrong poses 17–53 %. The program's wrong pose: 18 %.
+  - Of the candidates that fit, only those within 1 percentage point of the least empty-space share are kept; of these, the best overlap / gap² wins. A scan whose best pose has more than 20 % (`MAX_EMPTY`) is left out.
+  - Combined scans have no `depth.tiff` and are not checked. `combined.txt` now also lists "in empty space".
+- **After the fix, same 3 scans:** overlap 85 % and 75 %, gap 0.051 and 0.075 mm, 0.1 % in empty space, size 62.3 × 19.0 × 10.2 mm. The single hole in the top and the slotted end show once, with walls on both sides. The demo result is unchanged (150.7 × 92.8 × 24.02 mm, gap 0.039 mm, 0.0 %).
+- **Limit:** a part that is exactly symmetric still fits either way, but then both ways give the same shape. A small difference that no scan sees against empty table (for example a feature hidden underneath) does not help; a clay mark still does.
+
 ## 2026-12-16: Sparse scans and missing sides
 
 **Question:** the scans are a little sparse, and the sides of objects are not captured. Would more fringe patterns help, or does the rig have to change?

@@ -4,6 +4,10 @@ The first scan stays where it is. Every other scan is turned and moved until its
 the scans fitted before it: first roughly, by comparing the shape around many points (FPFH features with RANSAC),
 then exactly, by pulling the surfaces together (ICP). All points then become one closed surface (Poisson), which
 is cut back to where points were measured, so that nothing is made up where no scan looked.
+
+A part that looks almost the same turned around can also fit the wrong way. Every scan shows where space is empty:
+the light reached each measured point, so nothing lies between the light and that point. A wrong fit puts surface
+of one scan into space that another scan saw empty, and is left out for that.
 """
 import numpy as np
 import cv2
@@ -15,14 +19,17 @@ reg = o3d.pipelines.registration
 NEAR = 0.5             # mm: points of two scans closer than this lie on the same surface
 MIN_OVERLAP = 0.1      # a scan fits if at least this share of its points lies on the scans fitted before ...
 MAX_GAP = 0.15         # ... and those points lie at most this far from them (mm, root mean square)
+IN_FRONT = 1.0         # mm: a point this far in front of what a scan measured lies in space that scan saw empty
+MAX_EMPTY = 0.2        # a fit is wrong if more than this share of a scan's points lies in space another saw empty
 
 
 class Piece:
     """The object in one scan: its points, their directions (outwards) and their brightness, in mm."""
 
-    def __init__(self, name, points, normals, shade):
-        self.name, self.points, self.normals, self.shade = name, points, normals, shade
-        self.pose, self.overlap, self.gap = None, 0.0, 0.0      # pose: 4 x 4, from this scan to the first one
+    def __init__(self, name, points, normals, shade, seen=None):
+        self.name, self.points, self.normals, self.shade, self.seen = name, points, normals, shade, seen
+        self.pose, self.overlap, self.gap, self.empty = None, 0.0, 0.0, 0.0   # pose: 4 x 4, from this scan to the first
+        self.sample = points                           # fewer points, for the empty-space test
 
     def cloud(self, pose=None, shade=False):
         pose = self.pose if pose is None else pose
@@ -57,9 +64,60 @@ def table_surface(corners, cell=5.0):
     return height, float(scatter)
 
 
-def piece(name, corners, shade, faces, table, combined=False, floor=1.0):
+class Seen:
+    """The space one scan saw empty: between the light and every measured point. The light sits straight above the
+    origin of the table, at the given height. The space is kept as a picture seen from the light: for every pixel
+    the distance down to the nearest measured point, 0 where nothing was measured."""
+
+    def __init__(self, corners, height, step=0.25):
+        self.height, self.scale = height, height / step    # one pixel is step mm wide at the table
+        u, v, down = self.project(corners.astype(np.float64))
+        self.start = np.floor([u.min(), v.min()]) - 2
+        u, v = (u - self.start[0]).astype(int), (v - self.start[1]).astype(int)
+        width, rows = u.max() + 3, v.max() + 3
+        near = np.full(width * rows, np.inf)
+        np.minimum.at(near, v * width + u, down)
+        near[np.isinf(near)] = 0
+        # the nearest of every 3 x 3 pixels, so that the edges of the object claim no empty space
+        self.near = cv2.erode(near.reshape(rows, width).astype(np.float32), np.ones((3, 3), np.uint8))
+
+    def project(self, points):
+        down = self.height - points[:, 2]
+        return points[:, 0] / down * self.scale, points[:, 1] / down * self.scale, down
+
+    def empty(self, points):
+        """True for the points that lie in this empty space."""
+        u, v, down = self.project(points)
+        u, v = np.floor(u - self.start[0]).astype(int), np.floor(v - self.start[1]).astype(int)
+        rows, width = self.near.shape
+        inside = (u >= 0) & (u < width) & (v >= 0) & (v < rows) & (down > 0)
+        result = np.zeros(len(points), bool)
+        result[inside] = down[inside] < self.near[v[inside], u[inside]] - IN_FRONT
+        return result
+
+
+def light_height(corners, depth):
+    """The height of the light above the table (mm), or None if it cannot be found. depth: the scan's depth
+    picture, the distance along the light's axis for every light pixel. It holds the same pixels as the corners, in
+    the same order, and depth = axis · (corner - light), with the light at (0, 0, height)."""
+    z = depth[np.isfinite(depth)].astype(np.float64)
+    if len(z) != len(corners) or len(z) < 1000:
+        return None
+    pick = np.random.default_rng(0).integers(0, len(z), 20000)
+    terms = np.c_[corners[pick].astype(np.float64), -np.ones(len(pick))]
+    solution = np.linalg.lstsq(terms, z[pick], rcond=None)[0]
+    axis, height = solution[:3], solution[3] / solution[2]
+    if abs(np.linalg.norm(axis) - 1) > 0.01 or np.abs(terms @ solution - z[pick]).max() > 0.05 or not 20 < height < 5000:
+        return None
+    return float(height)
+
+
+def piece(name, corners, shade, faces, table, combined=False, floor=1.0, depth=None):
     """The object in one scan, without the table and without stray points. floor: the least height above the
-    table in mm, raised where the table points scatter more."""
+    table in mm, raised where the table points scatter more. depth: the scan's depth picture, to know which space
+    the scan saw empty (none for a combined scan)."""
+    height = light_height(corners, depth) if depth is not None and not combined else None
+    seen = Seen(corners, height) if height else None
     normals = scan3d.corner_normals(corners, faces)
     keep = np.zeros(len(corners), bool)
     keep[faces] = True                                 # corners of no triangle are mostly stray
@@ -77,7 +135,7 @@ def piece(name, corners, shade, faces, table, combined=False, floor=1.0):
         index = index[large[labels[place[:, 0], place[:, 1]]] & (solid[place[:, 0], place[:, 1]] > 0)]
     if len(index) < 500:
         raise SystemExit(f"the scan {name} has no object on the table")
-    return Piece(name, corners[index].astype(np.float64), normals[index].astype(np.float64), shade[index])
+    return Piece(name, corners[index].astype(np.float64), normals[index].astype(np.float64), shade[index], seen)
 
 
 def cloud(points, normals, shade=None):
@@ -139,12 +197,35 @@ def apart(a, b, centre, voxel):
     return angle > 2 or np.linalg.norm(d[:3, :3] @ centre + d[:3, 3] - centre) > voxel
 
 
-def best_fit(source, target, voxel, finest):
-    """Every first guess pulled tight. The best has the most points on the target for its gap (overlap / gap²):
-    a symmetric object may also fit turned over, with more overlap but a much larger gap."""
-    fits = [fine_fit(source, target, guess, voxel, finest) for guess in rough_fits(source, target, voxel)]
-    good = [f for f in fits if f[1] >= MIN_OVERLAP and f[2] > 0]
-    return max(good, key=lambda f: f[1] / f[2] ** 2) if good else max(fits, key=lambda f: f[1])
+def best_fit(p, target, fitted, voxel, finest):
+    """Every first guess pulled tight: pose, overlap, gap and empty (see in_empty_space). Of the good ones, those
+    with the least surface in empty space; of these the one with the most points on the target for its gap
+    (overlap / gap²): a symmetric object may also fit turned over, with more overlap but a much larger gap."""
+    source = cloud(p.points, p.normals)
+    fits = []
+    for guess in rough_fits(source, target, voxel):
+        pose, overlap, gap = fine_fit(source, target, guess, voxel, finest)
+        fits.append((pose, overlap, gap, in_empty_space(p, pose, fitted)))
+    good = [f for f in fits if f[1] >= MIN_OVERLAP and 0 < f[2] <= MAX_GAP and f[3] <= MAX_EMPTY]
+    if not good:
+        return max(fits, key=lambda f: f[1])
+    least = min(f[3] for f in good)
+    return max((f for f in good if f[3] <= least + 0.01), key=lambda f: f[1] / f[2] ** 2)
+
+
+def in_empty_space(p, pose, fitted):
+    """With p at pose: the share of its points in space that a fitted scan saw empty, or the share of the fitted
+    scans' points in space that p saw empty, whichever is more. Near 0 if p is in the right place."""
+    mine, theirs, count = np.zeros(len(p.sample), bool), 0, 0
+    for q in fitted:
+        if q.seen is not None:
+            move = np.linalg.inv(q.pose) @ pose        # from p to where q was scanned
+            mine |= q.seen.empty(p.sample @ move[:3, :3].T + move[:3, 3])
+        if p.seen is not None:
+            move = np.linalg.inv(pose) @ q.pose
+            theirs += int(np.sum(p.seen.empty(q.sample @ move[:3, :3].T + move[:3, 3])))
+            count += len(q.sample)
+    return max(float(np.mean(mine)) if len(mine) else 0.0, theirs / count if count else 0.0)
 
 
 def fine_fit(source, target, pose, start, finest):
@@ -171,9 +252,12 @@ def agreement(source, target, pose):
 
 def combine(pieces, step=lambda text, part: None):
     """Fit every piece onto the first one. Returns the corners, brightness and triangles of the joined surface, and
-    all measured points with their brightness. The pieces get their pose (None if one does not fit), overlap and gap."""
+    all measured points with their brightness. The pieces get their pose (None if one does not fit), overlap, gap
+    and empty."""
     size = max(float(np.linalg.norm(np.ptp(p.points, 0))) for p in pieces)
     voxel, finest = float(np.clip(size / 70, 0.5, 3.0)), float(np.clip(size / 400, 0.15, 0.5))
+    for p in pieces:
+        p.sample = np.asarray(thin(cloud(p.points, p.normals), finest).points)
     first = pieces[0]
     first.pose, first.overlap = np.eye(4), 1.0
     model = thin(first.cloud(), finest / 2)
@@ -182,8 +266,9 @@ def combine(pieces, step=lambda text, part: None):
         left = []
         for p in waiting:
             step(f"Fitting scan {done + len(left) + 1} of {count} onto the others", 0.05 + 0.6 * done / count)
-            pose, p.overlap, p.gap = best_fit(cloud(p.points, p.normals), model, voxel, finest)
-            if p.overlap >= MIN_OVERLAP and p.gap <= MAX_GAP:
+            fitted = [q for q in pieces if q.pose is not None]
+            pose, p.overlap, p.gap, p.empty = best_fit(p, model, fitted, voxel, finest)
+            if p.overlap >= MIN_OVERLAP and p.gap <= MAX_GAP and p.empty <= MAX_EMPTY:
                 p.pose, done = pose, done + 1
                 model = thin(model + p.cloud(), finest / 2)
             else:

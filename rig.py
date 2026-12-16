@@ -1076,8 +1076,10 @@ class Rig(QObject):
                 self.step_done(f"Reading scan {k + 1} of {len(folders)}", 0.05 * k / len(folders))
                 s = np.load(os.path.join(path, "surface.npz"))
                 joined = int(s["combined"]) if "combined" in s.files else 0
+                depth = os.path.join(path, "depth.tiff")       # to know which space the scan saw empty
+                depth = cv2.imread(depth, cv2.IMREAD_UNCHANGED) if not joined and os.path.exists(depth) else None
                 pieces.append(combine.piece(short_name(path), s["corners"], s["shade"], s["faces"], bool(s["table"]),
-                                            joined))
+                                            joined, depth=depth))
                 if k == 0:
                     standing = bool(s["table"]) or joined > 0
             corners, shade, faces, points, grey = combine.combine(pieces, self.step_done)
@@ -1094,10 +1096,13 @@ class Rig(QObject):
             scan3d.save_ply(os.path.join(folder, "points.ply"), points, grey)
             with open(os.path.join(folder, "combined.txt"), "w") as f:
                 print("Combined from these scans. The first stays where it is; overlap is the share of a scan that\n"
-                      "lies on the others, gap how far it is from them (mm, root mean square).", file=f)
+                      "lies on the others, gap how far it is from them (mm, root mean square), and empty space the\n"
+                      "share that lies where another scan saw nothing. Near 0 is right; above 20% the fit is wrong.",
+                      file=f)
                 for p in pieces:
-                    state = ("the first" if p is pieces[0] else "did not fit, left out" if p.pose is None else
-                             f"overlap {p.overlap:.0%}, gap {p.gap:.3f} mm")
+                    numbers = f"overlap {p.overlap:.0%}, gap {p.gap:.3f} mm, in empty space {p.empty:.0%}"
+                    state = ("the first" if p is pieces[0] else f"did not fit, left out (best try: {numbers})"
+                             if p.pose is None else numbers)
                     print(f"  {p.name}: {state}", file=f)
             left = [p.name for p in pieces if p.pose is None]
             advice = (("good", f"Combined {len(pieces)} scans into one surface. They fit each other within {fit:.3f} mm.")
