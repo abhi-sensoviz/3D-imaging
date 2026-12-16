@@ -277,7 +277,7 @@ class NumberSlider(QWidget):
 class ExposureSlider(QWidget):
     """The exposure, over all that the cameras can do, on a slider that grows by the same factor at every step. From
     one frame of the light (8.33 ms) up it keeps to whole frames. Below, it warns: the light makes its grey levels
-    by switching within each frame, so a shorter exposure sees only part of them."""
+    by switching within each frame, so a shorter exposure sees only part of them, and the stripes come out wrong."""
     STEPS = 1000
 
     def __init__(self, low, high, value, chosen):
@@ -291,7 +291,8 @@ class ExposureSlider(QWidget):
         self.number.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.note = label("", "faint", True)
         self.slider.setToolTip("From one frame of the light (8.33 ms) up, the exposure keeps to whole frames. A shorter "
-                               "exposure sees only part of a frame, so grey stripes can come out uneven.")
+                               "exposure sees only part of a frame, so the stripes come out wrong: then the program "
+                               "does not scan or calibrate. Shorter exposures are only for looking.")
         self.timer = QTimer(self, singleShot=True, interval=120, timeout=lambda: chosen(self.value()))
         self.slider.valueChanged.connect(self.moved)
         self.setLayout(column(row((self.slider, 1), self.number), self.note, gap=2))
@@ -313,7 +314,8 @@ class ExposureSlider(QWidget):
         frames = whole_frames(exposure)
         warn = exposure < 0.99 * FRAME_US
         self.note.setText(f"{frames} frame{'s' * (frames > 1)} of the light" if frames else
-                          "Shorter than one frame of the light: the stripes may come out uneven" if warn else
+                          "Shorter than one frame of the light: only for looking. Scans and calibration need "
+                          "one frame or more" if warn else
                           "Not a whole number of frames of the light")
         self.note.setProperty("role", "warn" if warn else "faint")
         self.note.style().unpolish(self.note)

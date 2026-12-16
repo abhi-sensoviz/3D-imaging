@@ -9,11 +9,15 @@ Findings about the scanner, newest first.
 - The exposure is now kept in microseconds (`cameras/exposure_us` in settings.ini). The old `cameras/exposure` (frames) is read once and then removed.
 - `capture.Camera.exposure_range()` reads the camera's limits (`arv_camera_get_exposure_time_bounds`). The program uses what both cameras allow. A picture is awaited for 2 s plus the exposure.
 - The slider on the Cameras page spans that range on a log scale. From one frame up it keeps to whole frames and shows their number; below one frame it warns in orange.
-- **Find the best exposure:** whole frames when one frame is not too bright, up to 1 s (it used to stop at 100 ms). Otherwise it goes below one frame and warns that lowering the brightness is better.
+- **Find the best exposure:** whole frames only, from 1 frame up to 1 s (it used to stop at 100 ms). If one frame is too bright, it says to lower the brightness.
+- **Scans and calibration refuse an exposure below one frame** (`ready_to_photograph`). Shorter times are only for looking at the live pictures.
 - **Fast scan:** each card is shown at least one frame longer than the exposure. Above 242 ms it says that Fast scan cannot be used.
 - **Why whole frames:** the light makes grey by switching its mirrors within each 8.33 ms frame. An exposure of part of a frame sees only some of the switching, so the grey stripes come out wrong. Published test with a 60 Hz projector: 0.152 rad RMS phase error at 2.5 ms.
-- **Demo:** `demo.seen_grey` imitates a simple light (8 bit planes of 1, 2, 4 … 128 parts of a frame). There, a scan at half a frame fails ("left and right pictures do not fit together"), and a fast scan at half a frame gives a check value of 264 mm. A real light may spread its bit planes and do better; this was not tested on the real light.
+- **Demo:** `demo.seen_grey` imitates a simple light (8 bit planes of 1, 2, 4 … 128 parts of a frame). There, a scan at half a frame fails ("left and right pictures do not fit together"), and a fast scan at half a frame gives a check value of 264 mm.
+- **On the real light (16 Dec, 16:20 and 16:29):** the first version let Find go below one frame. With brightness 100 it set **130 µs**, pushed down by small shiny spots in the brightest 0.5 % of the picture. Calibration positions then got "wrong stripes" from both cameras. The program stored the 21 pictures in the light again and photographed once more, with the same result: that was the repeated photographing the user saw. In the pictures, the 1-wave stripes came out as sharp bands, and some pictures were cut in half where the light changed frames. So the program now keeps scans, calibration and Find to whole frames.
+- When a position or a scan is photographed a second time, the program now says why ("The stripes look wrong. Storing the pictures in the light again …").
 - Guide section 3.5 updated (still 24 pages).
+- The board square in settings.ini changed from 4.61 to 4.75 mm on 16 Dec. It sets the scale of every measurement: it must be the measured size of one printed square.
 
 ## 2026-12-16: Board scans after the new calibration: "No flat table was found"
 

@@ -730,11 +730,18 @@ class Rig(QObject):
         self.camera_lane.run(self.close_cameras, lambda _: self.changed.emit(), self.report)
         self.message.emit("error", f"A camera stopped working. Check its cable, then press Search again. ({error})")
 
-    def ready_to_photograph(self):
+    def ready_to_photograph(self, stripes=True):
+        """stripes: the job photographs stripes, which needs at least one frame of the light."""
         if not self.light:
             self.message.emit("warning", "The light is not connected yet. See the Light page.")
         elif not any(self.cameras):
             self.message.emit("warning", "No camera is connected yet. See the Cameras page.")
+        elif stripes and self.exposure < 0.99 * FRAME_US:
+            # the light makes its grey levels by switching within each frame: part of a frame shows wrong stripes
+            self.message.emit("warning", f"The exposure is {exposure_text(self.exposure)}, shorter than one frame of the "
+                                         f"light ({exposure_text(FRAME_US)}). Then the stripes come out wrong. On the "
+                                         "Cameras page, set the exposure to one frame or more, and lower the brightness "
+                                         "instead.")
         else:
             return not self.busy
         return False
@@ -765,7 +772,8 @@ class Rig(QObject):
             if all(starts_white(pictures) for pictures in images):
                 return capture.same_size(images)
             self.memory.set = ""
-            if known:
+            if known:                                  # perhaps the light lost its pictures: store them again
+                self.step_done("The light did not show the right pictures. Storing them in the light again", -1)
                 return self.photograph(name, fast)
             raise RuntimeError("the light does not show the pictures that this program has just stored. Switch it off "
                                "and on, then try again")
@@ -795,13 +803,12 @@ class Rig(QObject):
             self.restart_cameras()
 
     def find_exposure(self):
-        """The longest exposure at which the white picture is not too bright."""
-        if not self.ready_to_photograph():
+        """The longest exposure in whole frames of the light at which the white picture is not too bright."""
+        if not self.ready_to_photograph(stripes=False):
             return
         self.begin("Finding the best exposure")
 
-        low, high = self.exposure_range
-        longest = max(1, int(min(high, 120 * FRAME_US) / FRAME_US))   # in frames; at most 1 s, it gets slow
+        longest = max(1, int(min(self.exposure_range[1], 120 * FRAME_US) / FRAME_US))   # at most 1 s, it gets slow
 
         def job():
             def brightest(exposure):
@@ -826,22 +833,18 @@ class Rig(QObject):
                 self.put_up(self.light, WHITE)
             self.led, self.shown = True, WHITE
             try:
+                # Whole frames only. Part of a frame shows wrong stripes: on the real light at 130 µs, smooth waves
+                # came out as sharp bands, and some pictures were cut in half where the light changed frames.
                 level = first = brightest(FRAME_US)
-                if level <= 240:                       # whole frames, as many as fit
-                    frames = int(np.clip(225 / max(level, 1), 1, longest))
-                    while frames > 1:
-                        level = brightest(frames * FRAME_US)
-                        if level <= 240:
-                            break
-                        frames = max(1, min(frames - 1, int(frames * less(level))))
-                    else:
-                        level = first                  # one frame, measured at the start
-                    return frames * FRAME_US, first, level
-                exposure = FRAME_US                    # shorter than one frame: the stripes may suffer
-                while level > 240 and exposure > low:
-                    exposure = max(low, exposure * less(level))
-                    level = brightest(exposure)
-                return exposure, first, level
+                frames = int(np.clip(225 / max(level, 1), 1, longest))
+                while frames > 1:
+                    level = brightest(frames * FRAME_US)
+                    if level <= 240:
+                        break
+                    frames = max(1, min(frames - 1, int(frames * less(level))))
+                else:
+                    level = first                      # one frame, measured at the start
+                return frames * FRAME_US, first, level
             except BaseException:
                 self.restart_cameras()                 # with the exposure of before
                 raise
@@ -850,14 +853,10 @@ class Rig(QObject):
             exposure, first, level = result
             self.set_exposure(exposure)
             if level > 240:
-                self.finish("warning", "Too bright even with the shortest exposure of the cameras. Lower the brightness of "
-                                       "the light, or close the aperture of both lenses. Small red spots where paper or "
-                                       "metal mirrors the light do no harm.")
-            elif exposure < 0.99 * FRAME_US:
-                self.finish("warning", f"Exposure set to {exposure_text(exposure)}, shorter than one frame of the light "
-                                       f"({exposure_text(FRAME_US)}). The light makes its grey stripes within each frame, "
-                                       "so they may come out uneven and the scan noisier. Better: lower the brightness of "
-                                       "the light, or close the lens apertures a little, then find the exposure again.")
+                self.finish("warning", f"Too bright even at one frame of the light ({exposure_text(FRAME_US)}), the "
+                                       "shortest exposure that shows the stripes right. Lower the brightness of the light, "
+                                       "or close the aperture of both lenses, then press again. Small red spots where "
+                                       "paper or metal mirrors the light do no harm.")
             elif whole_frames(exposure) >= longest and first * longest < 120:
                 self.finish("warning", f"The picture is still dark at {exposure_text(exposure)}. Raise the brightness of "
                                        "the light, or open the lens aperture. You can also set a longer exposure by hand.")
@@ -915,6 +914,7 @@ class Rig(QObject):
             images, corners, reasons = look_for_board()
             if any(reason.startswith("wrong stripes") for reason in reasons):
                 self.memory.set = ""                   # so that they are stored again
+                self.step_done("The stripes look wrong. Storing the pictures in the light again, then once more", -1)
                 images, corners, reasons = look_for_board()
             with open(os.path.join(folder, "board.json"), "w") as f:
                 json.dump({"board": [cols, rows], "sides": reasons, "cameras": self.names}, f)
