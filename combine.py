@@ -30,13 +30,42 @@ class Piece:
                      self.shade if shade else None)
 
 
+def table_surface(corners, cell=5.0):
+    """The table under every point, and how much its points scatter (mm). The measured table is not quite flat:
+    on the real rig its corners are up to about 1.5 mm off. So a gently curved surface (2nd order) is laid through
+    the lowest points of every 5 mm square, leaving out the squares where the object stands."""
+    x, y, z = corners[:, 0], corners[:, 1], corners[:, 2]
+    i, j = np.floor(x / cell).astype(np.int64), np.floor(y / cell).astype(np.int64)
+    key = (i - i.min()) * (j.max() - j.min() + 1) + (j - j.min())
+    order = np.lexsort((z, key))
+    cells, start, count = np.unique(key[order], return_index=True, return_counts=True)
+    low = order[start + (0.2 * count).astype(int)]     # the lowest 20 % of each square: table, if it is one
+    use = count >= 20
+    cx, cy, cz = x[low][use], y[low][use], z[low][use]
+    terms = lambda a, b: np.stack([np.ones_like(a), a, b, a * a, a * b, b * b], axis=1)
+    near = np.abs(cz) < 3.0                            # the scan already puts the table at height 0
+    if near.sum() < 30:
+        return np.zeros(len(corners)), 0.3
+    for _ in range(4):                                 # fit, leave out what is far off (the object), fit again
+        coef = np.linalg.lstsq(terms(cx[near], cy[near]), cz[near], rcond=None)[0]
+        off = cz - terms(cx, cy) @ coef
+        spread = 1.4826 * np.median(np.abs(off[near]))
+        near = np.abs(off) < max(0.3, 3 * spread)
+    height = terms(x, y) @ coef
+    flat = np.isin(key, cells[use][near])              # points in the squares that are table
+    scatter = 1.4826 * np.median(np.abs((z - height)[flat])) if flat.sum() > 100 else 0.3
+    return height, float(scatter)
+
+
 def piece(name, corners, shade, faces, table, combined=False, floor=1.0):
-    """The object in one scan, without the table and without stray points."""
+    """The object in one scan, without the table and without stray points. floor: the least height above the
+    table in mm, raised where the table points scatter more."""
     normals = scan3d.corner_normals(corners, faces)
     keep = np.zeros(len(corners), bool)
     keep[faces] = True                                 # corners of no triangle are mostly stray
     if table and not combined:
-        keep &= corners[:, 2] > floor
+        height, scatter = table_surface(corners)
+        keep &= corners[:, 2] - height > min(3.0, max(floor, 4 * scatter))
     index = np.flatnonzero(keep)
     if not combined and len(index) >= 100:             # only the large things: no specks and stray points
         place, solid = scan3d.solid_cells(corners[index])

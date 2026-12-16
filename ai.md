@@ -64,6 +64,15 @@ The result is a normal scan folder named `… combined`, in the place of the fir
 - **Overlap:** each scan needs about 1/3 overlap with the others. Tilt or turn by at most about 45° between scans.
 - **Supports:** clay and blocks that touch the object stay in the result.
 
+### Fix of 16 Dec, 12:10 (the bracket)
+
+- **Problem:** the scans 12:08:34, 12:09:52 and 12:10:19 combined into the bracket plus a flat 58 × 24 mm piece of the table.
+  - Overlap was 55–57 % and the gap 0.11–0.12 mm.
+  - The measured table is 1–1.6 mm too high in one corner (points up to 4 mm), and Combine cut only 1 mm above a flat table.
+  - About half of each scan's "object" was table, and it was partly fitted table to table.
+- **Fix:** `combine.table_surface` lays a curved (2nd order) surface through the lowest points, leaving out the object, and cuts 1 mm above it. The cut is more where the table points scatter more, at most 3 mm.
+- **After the fix, same 3 scans:** overlap 74 % and 87 %, gap 0.054–0.067 mm, size 62.7 × 20.3 × 10.1 mm. The demo result is unchanged.
+
 ## 2026-12-16: Sparse scans and missing sides
 
 **Question:** the scans are a little sparse, and the sides of objects are not captured. Would more fringe patterns help, or does the rig have to change?
