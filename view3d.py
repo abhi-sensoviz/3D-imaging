@@ -66,15 +66,17 @@ class View3D(QOpenGLWidget):
         self.look("tilted")
 
     # ---------- what to show ----------
-    def show_surface(self, corners, shade, faces, normals, box=None):
+    def show_surface(self, corners, shade, faces, normals, box=None, table=True):
         """corners: upright, in mm, with the table at Z = 0. shade: brightness in the photo. See scan3d.surface.
 
         box: the lowest and the highest corner of a box around the scan, for the scales (see scan3d.scan_box).
-        Without it, the box is around most of the points."""
-        low = corners[:, 2] < 0.7
+        Without it, the box is around most of the points. table: False if there is no table in the surface (a
+        combined scan): then nothing low down is taken for the table."""
+        low = corners[:, 2] < 0.7 if table else np.zeros(len(corners), bool)
         on_table = low[faces].all(1)
         self.faces = np.concatenate([faces[~on_table], faces[on_table]]).astype(np.uint32)
         self.part_count, self.corners, self.shade, self.normals = int(np.sum(~on_table)), corners, shade, normals
+        self.low = low
         used = np.zeros(len(corners), bool)
         used[faces] = True                             # corners of no triangle are left out: they are mostly stray
         self.dots = np.concatenate([np.flatnonzero(used & ~low), np.flatnonzero(used & low)]).astype(np.uint32)
@@ -442,7 +444,7 @@ class View3D(QOpenGLWidget):
 
     def pick(self, spot, radius=7):
         """The corner nearest to the eye within a few pixels of the mouse."""
-        shown = self.corners if self.table_shown else self.corners[self.corners[:, 2] > 0.5]
+        shown = self.corners if self.table_shown else self.corners[~self.low]
         place, depth = self.screen(shown)
         away = (place[:, 0] - spot.x()) ** 2 + (place[:, 1] - spot.y()) ** 2
         for reach in (1.5, 3, radius):                 # farther away from the mouse only if there is nothing near it

@@ -88,10 +88,13 @@ def test_part(step=0.15):
     return x, y, cv2.GaussianBlur(z, (3, 3), 0), albedo
 
 
-def part_scene(rig, part, tilt=12.0):
-    """Place the part on the aiming point and return a ray-tracing scene in camera coordinates."""
+def part_scene(rig, part, tilt=12.0, turn=0.0):
+    """Place the part on the aiming point, turned by turn degrees on its table, and return a ray-tracing scene in
+    camera coordinates."""
     x, y, z, _ = part
     h, w = x.shape
+    b = np.radians(turn)
+    x, y = x * np.cos(b) - y * np.sin(b), x * np.sin(b) + y * np.cos(b)
     a = np.radians(tilt)
     local = np.stack([x, y * np.cos(a) - z * np.sin(a), rig.distance - z * np.cos(a) - y * np.sin(a)], -1).reshape(-1, 3)
     i = np.arange(h * w, dtype=np.uint32).reshape(h, w)

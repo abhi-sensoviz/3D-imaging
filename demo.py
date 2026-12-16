@@ -75,7 +75,7 @@ class Room:
         size, pixel = (1280, 800), 0.00345 * 1.5     # fewer pixels than simulate.py, so that it runs fast
         self.rigs = [sim.Rig(-160.0, lens=12.04, centre=(-4, 5), size=size, pixel=pixel),
                      sim.Rig(160.0, centre=(5, -3), size=size, pixel=pixel)]
-        self.part, self.rng, self.lock = sim.test_part(), np.random.default_rng(5), Lock()
+        self.part, self.turn, self.rng, self.lock = sim.test_part(), 0.0, np.random.default_rng(5), Lock()
         self.boards, width = [], (BOARD["cols"] + 1) * BOARD["square"]
         for _, moved, angles in BOARD_POSITIONS:
             turn, half = board_turn(angles), np.array([BOARD["cols"] - 1, BOARD["rows"] - 1, 0]) * BOARD["square"] / 2
@@ -92,6 +92,13 @@ class Room:
                         f"positions{k}": 0})
         return cal
 
+    def turn_part(self, degrees):
+        """Turn the test part on the table, as one does between two scans that are to be combined."""
+        with self.lock:
+            self.turn = (self.turn + degrees) % 360
+            self.traces = {key: trace for key, trace in self.traces.items() if key[1] is not None}
+        Thread(target=lambda: [self.traced(side) for side in (0, 1)], daemon=True).start()    # takes a few seconds
+
     def place(self, number=None):
         """Put the board there, in one of its positions, or the test part if there is no number."""
         self.position = None if number is None else number % len(self.boards)
@@ -103,7 +110,7 @@ class Room:
             if (side, place) not in self.traces:
                 self.traces = {k: v for k, v in self.traces.items() if k[1] in (None, place)}
                 if place is None:
-                    hit = sim.part_hits(rig, sim.part_scene(rig, self.part), self.part)
+                    hit = sim.part_hits(rig, sim.part_scene(rig, self.part, turn=self.turn), self.part)
                 else:
                     origin, rot = self.boards[place]
                     hit = sim.board_hits(rig.to_camera(origin[None])[0], rig.R.T @ rot, **BOARD)

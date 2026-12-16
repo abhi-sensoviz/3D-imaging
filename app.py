@@ -1333,7 +1333,8 @@ class ScanPage(Page):
                                   "link")
         self.earlier = ShortList()
         self.earlier.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.earlier.setToolTip("Click a scan to see it.\nTo choose several, hold Ctrl or Shift while you click.")
+        self.earlier.setToolTip("Click a scan to see it.\nTo choose several, for example to combine them, hold Ctrl or "
+                                "Shift while you click.")
         self.earlier.itemClicked.connect(self.clicked_scan)
         self.earlier.itemSelectionChanged.connect(self.chosen_changed)
         delete = QAction("Delete", self.earlier)
@@ -1344,11 +1345,22 @@ class ScanPage(Page):
         self.earlier.setContextMenuPolicy(Qt.ActionsContextMenu)
         self.delete = button("Delete", self.delete_scans, "link", 'Deletes the chosen scans from the list. They go to '
                              'the folder "old" in 3D-Scans, so nothing is lost')
+        combine = QAction("Combine", self.earlier)
+        combine.triggered.connect(self.combine_scans)
+        self.earlier.addAction(combine)
+        self.combine = button("Combine", self.combine_scans, "link", "Joins the chosen scans into one surface. They "
+                              "must be scans of one object,\nturned or tilted a little between them. Choose 2 or more "
+                              "scans with Ctrl or Shift.")
+        self.turn = button("Turn the demo part", rig.turn_demo_part, "link", "Turns the part on the table by 45°, as you "
+                           "would between scans that you want to combine")
+        self.turn.setVisible(bool(rig.room))
         self.card = Card("", row(label("Result", "head"), None, self.open_folder), self.size, self.facts, self.name,
                          row(*((b, 1) for b in self.save)), gap=8)
         left = scroll(holder(column(
-            Card("", self.go, self.fast, row(*((v, 1) for v in self.views), gap=6), self.why, self.exposure, gap=9), self.card,
-            (Card("", row(label("Earlier scans", "head"), None, self.delete), (self.earlier, 1), gap=8), 1), gap=12)),
+            Card("", self.go, self.fast, row(*((v, 1) for v in self.views), gap=6), self.why,
+                 row(self.exposure, None, self.turn), gap=9), self.card,
+            (Card("", row(label("Earlier scans", "head"), None, self.combine, 12, self.delete), (self.earlier, 1), gap=8),
+             1), gap=12)),
             BACK)
         left.setFixedWidth(340)
 
@@ -1394,15 +1406,22 @@ class ScanPage(Page):
 
     def show_result(self, result):
         self.result = result
-        self.view.show_surface(result.corners, result.shade, result.faces, result.normals, result.box)
+        self.view.show_surface(result.corners, result.shade, result.faces, result.normals, result.box,
+                               table=not result.combined)
+        self.table.setEnabled(not result.combined)
+        self.table.setToolTip("A combined scan has no table" if result.combined else "")
         if result.size:
             self.size.setText("{:.0f} × {:.0f} × {:.1f} mm".format(*result.size))
         else:
             self.size.setText("Scan shown on the right")
-        facts = ["Length, width and height of the largest object. The first two are good to about 1 mm."] if result.size else []
+        thing = "combined object" if result.combined else "largest object"
+        facts = [f"Length, width and height of the {thing}. The first two are good to about 1 mm."] if result.size else []
+        if result.combined:
+            fit = f", which fit each other within {result.facts['fit']:.3f} mm" if "fit" in result.facts else ""
+            facts.append(f"Combined from {result.combined} scans{fit}.")
         facts.append(f"{result.count:,} points" + (f", check value {result.facts['check']:.3f} mm"
                                                  if "check" in result.facts else ""))
-        if not result.table:
+        if not result.table and not result.combined:
             facts.append("No flat table was found, so heights count from the farthest point.")
         self.facts.setText("\n".join(facts))
         self.name.setText(os.path.basename(result.folder)[20:])
@@ -1437,7 +1456,16 @@ class ScanPage(Page):
             self.open_scan(item.data(Qt.UserRole))
 
     def chosen_changed(self):
-        self.delete.setEnabled(not self.rig.busy and bool(self.earlier.selectedItems()))
+        chosen = len(self.earlier.selectedItems())
+        self.delete.setEnabled(not self.rig.busy and chosen > 0)
+        self.combine.setEnabled(not self.rig.busy and chosen > 1)
+
+    def combine_scans(self):
+        chosen = self.earlier.selectedItems()
+        if len(chosen) < 2:
+            self.rig.message.emit("info", "Choose 2 or more scans of one object with Ctrl or Shift, then press Combine.")
+        elif not self.rig.busy:
+            self.rig.combine([item.data(Qt.UserRole) for item in chosen], self.show_result)
 
     def delete_scans(self):
         chosen = self.earlier.selectedItems()
@@ -1466,7 +1494,7 @@ class ScanPage(Page):
         path, _ = QFileDialog.getSaveFileName(self, "Save the scan", name, f"*.{kind}")
         if path:
             self.rig.save_as(self.result, path if path.lower().endswith("." + kind) else f"{path}.{kind}",
-                             self.table.isChecked())
+                             self.table.isChecked() or bool(self.result.combined))
 
     def refresh(self):
         rig = self.rig
@@ -1476,6 +1504,7 @@ class ScanPage(Page):
         self.why.setVisible(bool(self.why.text()))
         self.go.setEnabled(not rig.busy and not missing and not problem)
         self.exposure.setEnabled(not rig.busy and not missing)
+        self.turn.setEnabled(not rig.busy)
         for camera, view in zip(rig.cameras, self.views):
             view.follow(camera)
         self.card.setVisible(bool(self.result))

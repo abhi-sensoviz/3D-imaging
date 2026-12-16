@@ -523,10 +523,11 @@ def highest_spot(points, cell=0.5, solid_only=False):
     return float(cv2.medianBlur(level, 3).max())
 
 
-def object_size(part, cell=0.5):
-    """Length, width and height of a thing on the table, from its corners (see largest_object)."""
+def object_size(part, cell=0.5, top=None):
+    """Length, width and height of a thing on the table, from its corners (see largest_object). top: the corners
+    to take the height from, if not all of them: those that face up, if the part also has a bottom."""
     sides = cv2.minAreaRect(part[:, :2].copy())[1]
-    return max(sides), min(sides), highest_spot(part, cell)
+    return max(sides), min(sides), highest_spot(part if top is None else top, cell)
 
 
 def scan_box(corners, faces, table, height=None):

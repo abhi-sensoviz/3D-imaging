@@ -1023,9 +1023,10 @@ class Rig(QObject):
 
         def job():
             s = np.load(os.path.join(folder, "surface.npz"))
-            check = float(s["check"])
-            facts = {} if np.isnan(check) else {"check": check}
-            return describe_scan(folder, s["corners"], s["shade"], s["faces"], bool(s["table"]), int(s["count"]), facts)
+            check, combined = float(s["check"]), int(s["combined"]) if "combined" in s.files else 0
+            facts = {} if np.isnan(check) else {"fit" if combined else "check": check}
+            return describe_scan(folder, s["corners"], s["shade"], s["faces"], bool(s["table"]), int(s["count"]), facts,
+                                 combined=combined)
 
         def arrived(result):
             self.finish()
@@ -1050,18 +1051,92 @@ class Rig(QObject):
         self.camera_lane.run(job, lambda _: self.finish("good", f"Saved {path}"), self.failed)
 
 
+    def combine(self, folders, done):
+        """Join scans of one object, taken in different positions, into one new scan. The oldest of them stays where
+        it is; the others are fitted onto it. done(result)"""
+        folders = sorted(folders)                      # their names start with the time
+        name = os.path.basename(folders[0])[20:]
+        name = name if name.endswith("combined") else f"{name} combined".strip()
+        folder = os.path.join(self.folder, "scans", f"{datetime.datetime.now():%Y-%m-%d %H-%M-%S} {name}")
+        self.begin(f"Combining {len(folders)} scans")
+
+        def job():
+            import combine                             # it needs open3d, which takes a moment to load
+            pieces, standing = [], True
+            for k, path in enumerate(folders):
+                self.step_done(f"Reading scan {k + 1} of {len(folders)}", 0.05 * k / len(folders))
+                s = np.load(os.path.join(path, "surface.npz"))
+                joined = int(s["combined"]) if "combined" in s.files else 0
+                pieces.append(combine.piece(short_name(path), s["corners"], s["shade"], s["faces"], bool(s["table"]),
+                                            joined))
+                if k == 0:
+                    standing = bool(s["table"]) or joined > 0
+            corners, shade, faces, points, grey = combine.combine(pieces, self.step_done)
+            if not standing:                           # no table in the first scan: the lowest point at height 0
+                low = np.float32(np.percentile(corners[:, 2], 0.1))
+                corners[:, 2] -= low
+                points[:, 2] -= low
+            fitted = [p for p in pieces if p.pose is not None]
+            fit = max(p.gap for p in fitted[1:])
+            self.step_done("Saving the combined scan", 0.95)
+            os.makedirs(folder)
+            np.savez(os.path.join(folder, "surface.npz"), corners=corners, shade=shade, faces=faces, table=False,
+                     count=len(points), check=fit, combined=len(fitted))
+            scan3d.save_ply(os.path.join(folder, "points.ply"), points, grey)
+            with open(os.path.join(folder, "combined.txt"), "w") as f:
+                print("Combined from these scans. The first stays where it is; overlap is the share of a scan that\n"
+                      "lies on the others, gap how far it is from them (mm, root mean square).", file=f)
+                for p in pieces:
+                    state = ("the first" if p is pieces[0] else "did not fit, left out" if p.pose is None else
+                             f"overlap {p.overlap:.0%}, gap {p.gap:.3f} mm")
+                    print(f"  {p.name}: {state}", file=f)
+            left = [p.name for p in pieces if p.pose is None]
+            advice = (("good", f"Combined {len(pieces)} scans into one surface. They fit each other within {fit:.3f} mm.")
+                      if not left else
+                      ("warning", f"Combined {len(fitted)} of {len(pieces)} scans. "
+                                  + ("This scan did not fit and was left out: " if len(left) == 1 else
+                                     "These scans did not fit and were left out: ")
+                                  + f"{', '.join(left)}. Each scan must show a good part of what another one shows: "
+                                  "turn or tilt the object less between two scans."))
+            return describe_scan(folder, corners, shade, faces, False, len(points), {"fit": fit}, advice, len(fitted))
+
+        def arrived(result):
+            self.finish(*result.advice)
+            done(result)
+        self.camera_lane.run(job, arrived, self.failed)
+
+    def turn_demo_part(self, degrees=45):
+        """In the demo: turn the test part on the table, to try combining scans."""
+        if self.room:
+            self.room.turn_part(degrees)
+            self.message.emit("info", f"The demo part is turned by {degrees}° on the table. Scan it again; then choose "
+                                      "the scans with Ctrl and press Combine.")
+
+
+def short_name(folder):
+    """A scan as people see it: its time and its name."""
+    stamp = os.path.basename(folder)
+    return f"{stamp[11:19].replace('-', ':')} {stamp[20:]}".strip()
+
+
 def starts_white(pictures):
     """Every set begins with a white picture, so none of the others can be brighter."""
     small = [p[::4, ::4] for p in pictures]
     return small[0].mean() >= 0.8 * np.max(small, axis=0).mean()
 
 
-def describe_scan(folder, corners, shade, faces, table, count, facts, advice=("", "")):
-    part = scan3d.largest_object(corners) if table else None
-    size = scan3d.object_size(part) if part is not None and len(part) >= 3 else None
-    box = scan3d.scan_box(corners, faces, table, size[2] if size else None)
+def describe_scan(folder, corners, shade, faces, table, count, facts, advice=("", ""), combined=0):
+    """combined: the number of scans that were combined into this one, or 0."""
+    normals = scan3d.corner_normals(corners, faces)
+    if combined:                                       # all of it is the object, with surfaces on top and below
+        up = corners[normals[:, 2] > 0.3]
+        size = scan3d.object_size(corners, top=up if len(up) >= 3 else None) if len(corners) >= 3 else None
+    else:
+        part = scan3d.largest_object(corners) if table else None
+        size = scan3d.object_size(part) if part is not None and len(part) >= 3 else None
+    box = scan3d.scan_box(corners, faces, table or combined > 0, size[2] if size else None)
     return SimpleNamespace(folder=folder, corners=corners, shade=shade, faces=faces, table=table, count=count,
-                           facts=facts, size=size, box=box, advice=advice, normals=scan3d.corner_normals(corners, faces))
+                           facts=facts, size=size, box=box, advice=advice, normals=normals, combined=combined)
 
 
 def look(picture, board, mark_bright):
