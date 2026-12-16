@@ -666,7 +666,9 @@ class Rig(QObject):
         if self.room:
             from demo import VirtualCamera
             return VirtualCamera(self.room, int(name.endswith("B")))
-        return capture.Camera(name)
+        # the picture size of the calibration, which another program may have changed in the camera
+        size = tuple(int(v) for v in self.calibration["size"]) if self.calibration else None
+        return capture.Camera(name, size=size)
 
     def set_exposure(self, frames):
         self.exposure = frames
@@ -945,6 +947,13 @@ class Rig(QObject):
         if "names" in self.calibration and list(self.calibration["names"]) != self.names:
             return ("The calibration was made with other cameras, or with left and right swapped. Choose the same "
                     "cameras, or calibrate again.")
+        wanted = tuple(int(v) for v in self.calibration["size"])
+        for camera in self.cameras:
+            size = getattr(camera, "size", None)
+            if size and tuple(size) != wanted:
+                return (f"The camera {camera.name} makes pictures of {size[0]} × {size[1]} pixels, but the calibration "
+                        f"was made with {wanted[0]} × {wanted[1]}. Another camera program may have changed it. Close "
+                        "that program and start this one again: it then sets the size back.")
         return ""
 
     # ---------- scanning ----------

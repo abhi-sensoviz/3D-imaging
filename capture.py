@@ -72,16 +72,46 @@ def camera_names():
 class Camera:
     """One mono camera with fixed exposure and gain. It takes one picture per trigger."""
 
-    def __init__(self, name, buffers=25):
+    def __init__(self, name, buffers=25, size=None):
+        """size: (width, height) of the pictures, in the middle of the sensor. None keeps what the camera has."""
         pointer = arv("arv_camera_new", name.encode(), result=ctypes.c_void_p)
         self.name, self.camera, self.stream, self.running = name, ctypes.c_void_p(pointer), None, False
         try:
-            self.prepare(buffers)
+            self.prepare(buffers, size)
         except RuntimeError:
             self.release()
             raise
 
-    def prepare(self, buffers):
+    def window(self, width, height):
+        """Pictures of width x height pixels from the middle of the sensor. Another program can change the picture
+        size of a camera, and the calibration only fits pictures of the size it was made with."""
+        x, y, w, h = (ctypes.c_int() for _ in range(4))
+        arv("arv_camera_get_region", self.camera, *(ctypes.byref(v) for v in (x, y, w, h)))
+        if (w.value, h.value) == (width, height):
+            return
+        offsets = arv("arv_camera_is_region_offset_available", self.camera, result=ctypes.c_int)
+        if offsets:                                    # first to 0, so that every width is allowed
+            arv("arv_camera_set_integer", self.camera, b"OffsetX", ctypes.c_int64(0))
+            arv("arv_camera_set_integer", self.camera, b"OffsetY", ctypes.c_int64(0))
+        low, most = ctypes.c_int(), ctypes.c_int()
+        arv("arv_camera_get_width_bounds", self.camera, ctypes.byref(low), ctypes.byref(most))
+        widest = most.value
+        arv("arv_camera_get_height_bounds", self.camera, ctypes.byref(low), ctypes.byref(most))
+        highest = most.value
+        if width > widest or height > highest:
+            raise RuntimeError(f"the camera makes pictures of at most {widest} x {highest} pixels, but the calibration "
+                               f"was made with {width} x {height}. Calibrate again")
+        arv("arv_camera_set_integer", self.camera, b"Width", ctypes.c_int64(width))
+        arv("arv_camera_set_integer", self.camera, b"Height", ctypes.c_int64(height))
+        if offsets:
+            step_x = max(1, arv("arv_camera_get_x_offset_increment", self.camera, result=ctypes.c_int))
+            step_y = max(1, arv("arv_camera_get_y_offset_increment", self.camera, result=ctypes.c_int))
+            arv("arv_camera_set_integer", self.camera, b"OffsetX", ctypes.c_int64((widest - width) // 2 // step_x * step_x))
+            arv("arv_camera_set_integer", self.camera, b"OffsetY", ctypes.c_int64((highest - height) // 2 // step_y * step_y))
+        arv("arv_camera_get_region", self.camera, *(ctypes.byref(v) for v in (x, y, w, h)))
+        print(f"camera {self.name}: pictures set to {w.value} x {h.value} pixels at {x.value}, {y.value}")
+
+    def prepare(self, buffers, size=None):
         vendor = arv("arv_camera_get_vendor_name", self.camera, result=ctypes.c_char_p).decode().lower()
         # the trigger input that works with 5 V
         self.input = "Line1" if "basler" in vendor else "Line2" if "daheng" in vendor else "Line0"
@@ -94,6 +124,11 @@ class Camera:
         # cameras that can say whether they are ready for the next picture, such as Basler
         self.tells_ready = self.prefer("string", "AcquisitionStatusSelector", b"FrameTriggerWait")
         arv("arv_camera_set_pixel_format", self.camera, MONO8)
+        if size:
+            self.window(*size)
+        x, y, w, h = (ctypes.c_int() for _ in range(4))
+        arv("arv_camera_get_region", self.camera, *(ctypes.byref(v) for v in (x, y, w, h)))
+        self.size = (w.value, h.value)
         arv("arv_camera_set_acquisition_mode", self.camera, 0)             # 0 = continuous
         network = arv("arv_camera_is_gv_device", self.camera, result=ctypes.c_int, checked=False)
         if network:                                                        # the largest packets the network takes

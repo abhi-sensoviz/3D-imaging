@@ -2,6 +2,32 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-16: "Scan images and calibration images have different sizes" and "Too bright"
+
+**Question:** both messages appeared suddenly at 11:40. Why, and can the camera settings be restored?
+
+### Picture size
+
+- **What changed:** both cameras sent 1456 × 1088 pictures instead of 1440 × 1080. This is the whole sensor instead of the centred window.
+  - The new pictures are the old view with 8 more pixels left and right and 4 more at the top and bottom.
+  - The calibration (15 Dec, 13:15) and all scans up to 09:56 were 1440 × 1080. The first scan after the program was restarted at 11:40 was 1456 × 1088.
+- **Who changed it:** not the scanner program. Neither the old nor the new version ever set the picture size; it used whatever the camera had. My tests ran in the demo without network access, so they could not reach the cameras.
+  - The kernel log shows the rig being switched on at 09:52.
+  - The cable of the camera at 192.167.2.30 was moved between the network ports f1, f2 and f3 several times between 10:10 and 11:39.
+  - The camera at 192.167.1.24 on f0 was never unplugged, and it changed too. So the change came from software over the network, not from a power cut.
+  - Another camera program is the likely cause. An OSM program was open at about 11:38 (`~/.config/OSM/Vizbot.conf`). This is not proven.
+- **Fix in the program (16 Dec, not committed yet):** when the program opens a real camera, it now sets the picture window to the size of the calibration, centred on the sensor (`capture.Camera.window`).
+  - This setting is not saved in the camera.
+  - If the size is still wrong, the Scan button stays off with a message.
+  - Tested with the Aravis fake camera, not with the real cameras.
+
+### Too bright
+
+- The light brightness was raised from 1 to 77 (settings.ini, 11:41).
+- At f/5.6 and the shortest exposure (8 ms), the right camera then reaches 255 in 1 % of the white picture.
+- Lower the brightness to about 40 and press **Find the best exposure**.
+- Changing the brightness does not need a new calibration. Turning a lens ring can move the camera or the focus, so lower the brightness first.
+
 ## 2026-12-16: Combining scans
 
 **Question:** can several scans (top, tilted, sides) be combined to get all sides of an object?
@@ -66,7 +92,7 @@ These numbers come from the saved pictures of every scan in `~/3D-Scans/scans`: 
 
 ### What to do
 
-1. On the Light page, raise the brightness to about 150–200.
+1. On the Light page, raise the brightness step by step, for example 10, 20, 40, and press **Find the best exposure** each time. (Corrected on 16 Dec: 150–200 was too much. At f/5.6, 77 was already too bright for the shortest exposure of 8 ms.)
 2. Put the object in place and press **Find the best exposure** on the Scan page. It picks the longest exposure at which the white picture is not too bright.
 3. Scan again and compare the number of points.
 

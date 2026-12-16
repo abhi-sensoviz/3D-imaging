@@ -384,7 +384,8 @@ def scan(folder, cal, min_contrast=6.0):
         images = load_images(view, 2 + sum(s for _, s in SCAN_COLUMNS))
         white, black = images[0], images[1]
         if tuple(int(x) for x in cal["size"]) != white.shape[::-1]:
-            raise SystemExit("scan images and calibration images have different sizes")
+            raise SystemExit("scan images ({} × {}) and calibration images ({} × {}) have different sizes"
+                             .format(*white.shape[::-1], *(int(x) for x in cal["size"])))
         column, contrast = projector_coordinate(images[2:], SCAN_COLUMNS, WIDTH)
         if cal["mirrored"]:
             column = WIDTH - 1 - column
