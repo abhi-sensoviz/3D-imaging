@@ -31,7 +31,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 
 import patterns
 from projector import COLOURS, FIXED_CARDS, FRAMES, MODES, command, eleven
-from rig import BOARD_POSITIONS, SLOTS, WHITE, Rig, board_turn, card_names
+from capture import FRAME_US
+from rig import BOARD_POSITIONS, SLOTS, WHITE, Rig, board_turn, card_names, exposure_text, whole_frames
 from scan3d import CAMERAS
 from view3d import View3D
 
@@ -47,6 +48,7 @@ QLabel {{ background: transparent; }}
 QLabel[role="title"] {{ font-size: 20pt; font-weight: 600; }}
 QLabel[role="head"] {{ font-size: 11.5pt; font-weight: 600; }}
 QLabel[role="faint"] {{ color: {FAINT}; }}
+QLabel[role="warn"] {{ color: #f0b458; }}
 QLabel[role="big"] {{ font-size: 15pt; font-weight: 600; }}
 QLabel[role="mono"] {{ font-family: "Ubuntu Mono", "Consolas", monospace; font-size: 11pt; color: #b9c6da; }}
 QPushButton {{ background: #2a303a; border: 1px solid #3a424f; border-radius: 7px; padding: 7px 12px; }}
@@ -270,6 +272,68 @@ class NumberSlider(QWidget):
             self.slider.setValue(value)
             self.slider.blockSignals(False)
             self.show_number(value)
+
+
+class ExposureSlider(QWidget):
+    """The exposure, over all that the cameras can do, on a slider that grows by the same factor at every step. From
+    one frame of the light (8.33 ms) up it keeps to whole frames. Below, it warns: the light makes its grey levels
+    by switching within each frame, so a shorter exposure sees only part of them."""
+    STEPS = 1000
+
+    def __init__(self, low, high, value, chosen):
+        super().__init__()
+        self.low, self.high = low, high
+        self.slider = calm(QSlider(Qt.Horizontal))
+        self.slider.setMinimumHeight(0)
+        self.slider.setRange(0, self.STEPS)
+        self.number = label("", "head")
+        self.number.setMinimumWidth(70)
+        self.number.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.note = label("", "faint", True)
+        self.slider.setToolTip("From one frame of the light (8.33 ms) up, the exposure keeps to whole frames. A shorter "
+                               "exposure sees only part of a frame, so grey stripes can come out uneven.")
+        self.timer = QTimer(self, singleShot=True, interval=120, timeout=lambda: chosen(self.value()))
+        self.slider.valueChanged.connect(self.moved)
+        self.setLayout(column(row((self.slider, 1), self.number), self.note, gap=2))
+        self.set(value)
+
+    def value(self, position=None):
+        """The exposure at this slider position (the slider's own if None), in microseconds."""
+        position = self.slider.value() if position is None else position
+        exposure = self.low * (self.high / self.low) ** (position / self.STEPS)
+        if exposure >= 0.95 * FRAME_US and self.high >= FRAME_US:
+            return min(max(1, round(exposure / FRAME_US)), int(self.high / FRAME_US)) * FRAME_US
+        return float(np.clip(float(f"{exposure:.2g}"), self.low, self.high))
+
+    def position(self, exposure):
+        return round(self.STEPS * math.log(max(exposure, self.low) / self.low) / math.log(self.high / self.low))
+
+    def show_number(self, exposure):
+        self.number.setText(exposure_text(exposure))
+        frames = whole_frames(exposure)
+        warn = exposure < 0.99 * FRAME_US
+        self.note.setText(f"{frames} frame{'s' * (frames > 1)} of the light" if frames else
+                          "Shorter than one frame of the light: the stripes may come out uneven" if warn else
+                          "Not a whole number of frames of the light")
+        self.note.setProperty("role", "warn" if warn else "faint")
+        self.note.style().unpolish(self.note)
+        self.note.style().polish(self.note)
+
+    def moved(self, position):
+        self.show_number(self.value(position))
+        if not self.timer.isActive():
+            self.timer.start()
+
+    def set(self, exposure, low=None, high=None):
+        """Show this exposure, and the range of the cameras if it is given."""
+        if self.timer.isActive() or self.slider.isSliderDown():
+            return
+        if low and high and (low, high) != (self.low, self.high):
+            self.low, self.high = low, high
+        self.slider.blockSignals(True)
+        self.slider.setValue(self.position(exposure))
+        self.slider.blockSignals(False)
+        self.show_number(exposure)
 
 
 def spin(low, high, value, changed=None, suffix=""):
@@ -962,7 +1026,7 @@ class CamerasPage(Page):
         middle = tick("Mark the middle of the pictures", False, self.mark_middle)
         red = tick("Show too bright parts in red", True, lambda on: setattr(rig, "mark_bright", on))
         self.auto = button("Find the best exposure", rig.find_exposure)
-        self.exposure = NumberSlider(1, 12, rig.exposure, rig.set_exposure, lambda n: f"{n * 1000 / 120:.0f} ms")
+        self.exposure = ExposureSlider(*rig.exposure_range, rig.exposure, rig.set_exposure)
         self.brightness = NumberSlider(0, 249, rig.brightness, rig.set_brightness)
         sliders = QGridLayout()
         for k, (text, slider) in enumerate((("Exposure", self.exposure), ("Brightness", self.brightness))):
@@ -1049,7 +1113,7 @@ class CamerasPage(Page):
         self.use.setVisible(any(self.chosen()) and (not opened or self.chosen() != rig.names))
         for w, usable in ((self.use, True), (self.search, True), (self.swap, all(rig.cameras)), (self.steps, opened)):
             w.setEnabled(ready and usable)
-        self.exposure.set(rig.exposure)
+        self.exposure.set(rig.exposure, *rig.exposure_range)
         self.brightness.set(rig.brightness)
 
 

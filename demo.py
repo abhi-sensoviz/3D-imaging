@@ -117,11 +117,30 @@ class Room:
                 self.traces[side, place] = sim.trace(rig, hit, 2)
             return self.traces[side, place]
 
-    def photo(self, side, exposure_us):
+    def photo(self, side, exposure_us, start=None):
+        """start: where in the light's frame the exposure begins (0 to 1), None for anywhere."""
         traced = self.traced(side)
         level = 0.95 * exposure_us / (3 * FRAME_US) * self.light.brightness / 150
         card = self.light.wall() if self.light.led else flat(0)
+        frames = exposure_us / FRAME_US
+        if card[0] != "picture" and abs(frames - round(frames)) > 0.005:
+            start = self.rng.uniform() if start is None else start
+            card = card[0], bytes(seen_grey(frames, start)[np.frombuffer(card[1], np.uint8)])
         return sim.photograph(traced, [card], self.rng, exposure=level)[0]
+
+
+def seen_grey(frames, start):
+    """The grey levels a camera sees for levels 0 to 255 if it does not take whole frames of the light. The light
+    makes grey by switching on and off within each frame: 8 bit planes of 1, 2, 4 ... 128 parts of the frame."""
+    ends = np.cumsum(2 ** np.arange(8)) / 255.0
+    planes = np.stack([ends - 2 ** np.arange(8) / 255.0, ends], 1)
+    whole, part = int(frames), frames - int(frames)
+    lit = np.zeros(8)                                  # how long each bit plane is seen in the part of a frame
+    for a, b in ((start, min(start + part, 1.0)), (0.0, max(start + part - 1.0, 0.0))):
+        lit += np.clip(np.minimum(b, planes[:, 1]) - np.maximum(a, planes[:, 0]), 0, None)
+    bits = (np.arange(256)[:, None] >> np.arange(8)) & 1
+    seen = whole * np.arange(256) / 255.0 + bits @ lit
+    return np.clip(np.round(255 * seen / frames), 0, 255).astype(np.uint8)
 
 
 class VirtualCamera:
@@ -130,6 +149,9 @@ class VirtualCamera:
     def __init__(self, room, side):
         self.name, self.room, self.side = CAMERA_NAMES[side], room, side
         self.trigger, self.exposure_us, self.waiting, self.running = "Software", 25000, [], False
+
+    def exposure_range(self):
+        return 20.0, 10e6
 
     def start(self, trigger, exposure_us):
         self.trigger, self.exposure_us, self.waiting, self.running = trigger, exposure_us, [], True
@@ -141,8 +163,8 @@ class VirtualCamera:
         self.waiting = [self.room.photo(self.side, self.exposure_us)]
 
     def pulse(self):
-        if self.running and self.trigger != "Software":
-            self.waiting.append(self.room.photo(self.side, self.exposure_us))
+        if self.running and self.trigger != "Software":           # the light's pulse starts a frame
+            self.waiting.append(self.room.photo(self.side, self.exposure_us, start=0.0))
 
     def grab(self, timeout=2.0):
         return self.waiting.pop(0) if self.waiting else None

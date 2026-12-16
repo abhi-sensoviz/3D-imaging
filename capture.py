@@ -76,6 +76,7 @@ class Camera:
         """size: (width, height) of the pictures, in the middle of the sensor. None keeps what the camera has."""
         pointer = arv("arv_camera_new", name.encode(), result=ctypes.c_void_p)
         self.name, self.camera, self.stream, self.running = name, ctypes.c_void_p(pointer), None, False
+        self.exposure_us = 0.0
         try:
             self.prepare(buffers, size)
         except RuntimeError:
@@ -156,10 +157,17 @@ class Camera:
             print(f"camera {self.name} refuses the setting {feature}: {error}")
         return False
 
+    def exposure_range(self):
+        """The shortest and the longest exposure the camera takes, in microseconds."""
+        low, high = ctypes.c_double(), ctypes.c_double()
+        arv("arv_camera_get_exposure_time_bounds", self.camera, ctypes.byref(low), ctypes.byref(high))
+        return low.value, high.value
+
     def start(self, trigger, exposure_us):
         """trigger: "Software" waits for fire(), "Line0" for pulses on that input (None: the usual input)."""
         self.stop()
         arv("arv_camera_set_exposure_time", self.camera, ctypes.c_double(exposure_us))
+        self.exposure_us = exposure_us
         arv("arv_camera_set_trigger", self.camera, (trigger or self.input).encode())       # rising edge
         arv("arv_camera_start_acquisition", self.camera)
         self.running = True
@@ -184,8 +192,9 @@ class Camera:
             time.sleep(0.002)
         arv("arv_camera_software_trigger", self.camera)
 
-    def grab(self, timeout=2.0):
-        """Next picture as a 2D array, or None if none arrives in time."""
+    def grab(self, timeout=None):
+        """Next picture as a 2D array, or None if none arrives in time (by default 2 s after the exposure)."""
+        timeout = 2.0 + self.exposure_us / 1e6 if timeout is None else timeout
         pointer = arv("arv_stream_timeout_pop_buffer", self.stream, ctypes.c_uint64(int(timeout * 1e6)),
                       result=ctypes.c_void_p, checked=False)
         if not pointer:

@@ -179,7 +179,10 @@ class Rig(QObject):
 
         self.found, self.searching, self.cameras, self.no_camera = [], "", [None, None], ""
         self.names = [self.settings.value(f"cameras/{side}", "", str) for side in scan3d.CAMERAS]
-        self.exposure = self.settings.value("cameras/exposure", 3, int)          # in frames of 1/120 s
+        # exposure in microseconds. Earlier versions kept it in frames of the light, 1/120 s each
+        self.exposure = self.settings.value("cameras/exposure_us", 0.0, float) or \
+            FRAME_US * self.settings.value("cameras/exposure", 3, int)
+        self.exposure_range = (20.0, 120 * FRAME_US)  # until the cameras tell theirs
         self.fast_frames = self.settings.value("cameras/fast_frames", 1, int)
         self.live_on, self.live_waiting, self.misses, self.board = False, False, 0, None
         self.mark_bright = True
@@ -643,7 +646,13 @@ class Rig(QObject):
                 for k, name in enumerate(self.names):
                     if name:
                         opened[k] = self.new_camera(name)
-                        opened[k].start("Software", self.exposure * FRAME_US)
+                ranges = [camera.exposure_range() for camera in opened if camera]
+                if ranges:                             # what both cameras can do
+                    self.exposure_range = (max(r[0] for r in ranges), min(r[1] for r in ranges))
+                    self.exposure = float(np.clip(self.exposure, *self.exposure_range))
+                for camera in opened:
+                    if camera:
+                        camera.start("Software", self.exposure)
             except Exception as error:
                 for camera in opened:
                     if camera:
@@ -670,16 +679,19 @@ class Rig(QObject):
         size = tuple(int(v) for v in self.calibration["size"]) if self.calibration else None
         return capture.Camera(name, size=size)
 
-    def set_exposure(self, frames):
-        self.exposure = frames
-        self.settings.setValue("cameras/exposure", frames)
+    def set_exposure(self, exposure_us):
+        """In microseconds, within what the cameras can do. Whole frames of the light (8.33 ms) are best: the light
+        makes its grey levels by switching within each frame, so a shorter exposure sees only part of them."""
+        self.exposure = float(np.clip(exposure_us, *self.exposure_range))
+        self.settings.setValue("cameras/exposure_us", self.exposure)
+        self.settings.remove("cameras/exposure")
         self.camera_lane.run(self.restart_cameras, lambda _: None, self.report)
         self.changed.emit()
 
     def restart_cameras(self):
         for camera in self.cameras:
             if camera:
-                camera.start("Software", self.exposure * FRAME_US)
+                camera.start("Software", self.exposure)
 
     # ---------- live pictures ----------
     def set_live(self, on, board=None):
@@ -760,10 +772,13 @@ class Rig(QObject):
 
     def photograph_fast(self, light, cameras, count):
         """The light triggers the cameras. If a camera is too slow, try again with more time per picture."""
+        problem = RuntimeError(f"Fast scan works only with exposures up to {exposure_text((FRAMES[-1] - 1) * FRAME_US)}. "
+                               "Use a shorter exposure, or switch off Fast scan")
         try:
-            for frames in (n for n in FRAMES if n > self.exposure and n >= self.fast_frames):
+            # every card at least one frame longer than the exposure, so that the camera is ready for the next one
+            for frames in (n for n in FRAMES if n * FRAME_US >= self.exposure + 0.99 * FRAME_US and n >= self.fast_frames):
                 for camera in cameras:
-                    camera.start(None, self.exposure * FRAME_US)
+                    camera.start(None, self.exposure)
                 self.step_done(f"Fast scan, {1000 * frames / 120:.0f} ms per picture", -1)
                 try:
                     images = capture.play(light, cameras, count, frames)
@@ -785,45 +800,69 @@ class Rig(QObject):
             return
         self.begin("Finding the best exposure")
 
+        low, high = self.exposure_range
+        longest = max(1, int(min(high, 120 * FRAME_US) / FRAME_US))   # in frames; at most 1 s, it gets slow
+
         def job():
-            def brightest(frames):
+            def brightest(exposure):
                 self.step_done("Finding the best exposure", -1)
                 pictures = []
                 for camera in self.cameras:
                     if camera:
-                        camera.start("Software", frames * FRAME_US)
+                        camera.start("Software", exposure)
                         camera.fire()
                         pictures.append(camera.grab())
                 if any(p is None for p in pictures):
                     raise RuntimeError("a camera sends no pictures. Check its cable")
                 return max(float(np.percentile(p, 99.5)) for p in pictures)
+
+            def less(level):
+                """How much shorter to expose. A white picture grows with the exposure until it is full (255)."""
+                return 225 / level if level < 250 else 0.3
+
             with self.lock:
                 self.light.led(True)
                 self.light.brightness(self.brightness)
                 self.put_up(self.light, WHITE)
             self.led, self.shown = True, WHITE
             try:
-                level = brightest(1)
-                frames = int(np.clip(225 / max(level, 1), 1, 12))
-                while frames > 1 and brightest(frames) > 240:
-                    frames -= 1
-                return frames, level
+                level = first = brightest(FRAME_US)
+                if level <= 240:                       # whole frames, as many as fit
+                    frames = int(np.clip(225 / max(level, 1), 1, longest))
+                    while frames > 1:
+                        level = brightest(frames * FRAME_US)
+                        if level <= 240:
+                            break
+                        frames = max(1, min(frames - 1, int(frames * less(level))))
+                    else:
+                        level = first                  # one frame, measured at the start
+                    return frames * FRAME_US, first, level
+                exposure = FRAME_US                    # shorter than one frame: the stripes may suffer
+                while level > 240 and exposure > low:
+                    exposure = max(low, exposure * less(level))
+                    level = brightest(exposure)
+                return exposure, first, level
             except BaseException:
                 self.restart_cameras()                 # with the exposure of before
                 raise
 
         def done(result):
-            frames, level = result
-            self.set_exposure(frames)
+            exposure, first, level = result
+            self.set_exposure(exposure)
             if level > 240:
-                self.finish("warning", "Too bright even with the shortest exposure. Close the aperture of both lenses, to "
-                                       "about f/8, or lower the brightness. Small red spots where paper or metal mirrors the "
-                                       "light do no harm.")
-            elif frames == 12 and level * 12 < 120:
-                self.finish("warning", "The picture is still dark. Raise the brightness of the light, or open the "
-                                       "lens aperture.")
+                self.finish("warning", "Too bright even with the shortest exposure of the cameras. Lower the brightness of "
+                                       "the light, or close the aperture of both lenses. Small red spots where paper or "
+                                       "metal mirrors the light do no harm.")
+            elif exposure < 0.99 * FRAME_US:
+                self.finish("warning", f"Exposure set to {exposure_text(exposure)}, shorter than one frame of the light "
+                                       f"({exposure_text(FRAME_US)}). The light makes its grey stripes within each frame, "
+                                       "so they may come out uneven and the scan noisier. Better: lower the brightness of "
+                                       "the light, or close the lens apertures a little, then find the exposure again.")
+            elif whole_frames(exposure) >= longest and first * longest < 120:
+                self.finish("warning", f"The picture is still dark at {exposure_text(exposure)}. Raise the brightness of "
+                                       "the light, or open the lens aperture. You can also set a longer exposure by hand.")
             else:
-                self.finish("good", f"Exposure set to {frames * FRAME_US / 1000:.0f} ms.")
+                self.finish("good", f"Exposure set to {exposure_text(exposure)}.")
         self.camera_lane.run(job, done, self.failed)
 
     # ---------- calibration ----------
@@ -1137,6 +1176,19 @@ def starts_white(pictures):
     """Every set begins with a white picture, so none of the others can be brighter."""
     small = [p[::4, ::4] for p in pictures]
     return small[0].mean() >= 0.8 * np.max(small, axis=0).mean()
+
+
+def whole_frames(exposure_us):
+    """The number of whole frames of the light in this exposure, or 0 if it is not a whole number."""
+    frames = round(exposure_us / FRAME_US)
+    return frames if frames >= 1 and abs(exposure_us - frames * FRAME_US) < 0.01 * FRAME_US else 0
+
+
+def exposure_text(exposure_us):
+    """An exposure in words: 8.33 ms, 25 ms, 1.5 s, 50 µs."""
+    if exposure_us >= 1e6:
+        return f"{exposure_us / 1e6:.3g} s"
+    return f"{exposure_us / 1000:.3g} ms" if exposure_us >= 1000 else f"{exposure_us:.0f} µs"
 
 
 def describe_scan(folder, corners, shade, faces, table, count, facts, advice=("", ""), combined=0):

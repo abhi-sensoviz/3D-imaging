@@ -2,6 +2,54 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-16: Exposure over the cameras' whole range
+
+**Request:** use the whole exposure range of the cameras, not only 1 to 12 frames of the light (8.3–100 ms).
+
+- The exposure is now kept in microseconds (`cameras/exposure_us` in settings.ini). The old `cameras/exposure` (frames) is read once and then removed.
+- `capture.Camera.exposure_range()` reads the camera's limits (`arv_camera_get_exposure_time_bounds`). The program uses what both cameras allow. A picture is awaited for 2 s plus the exposure.
+- The slider on the Cameras page spans that range on a log scale. From one frame up it keeps to whole frames and shows their number; below one frame it warns in orange.
+- **Find the best exposure:** whole frames when one frame is not too bright, up to 1 s (it used to stop at 100 ms). Otherwise it goes below one frame and warns that lowering the brightness is better.
+- **Fast scan:** each card is shown at least one frame longer than the exposure. Above 242 ms it says that Fast scan cannot be used.
+- **Why whole frames:** the light makes grey by switching its mirrors within each 8.33 ms frame. An exposure of part of a frame sees only some of the switching, so the grey stripes come out wrong. Published test with a 60 Hz projector: 0.152 rad RMS phase error at 2.5 ms.
+- **Demo:** `demo.seen_grey` imitates a simple light (8 bit planes of 1, 2, 4 … 128 parts of a frame). There, a scan at half a frame fails ("left and right pictures do not fit together"), and a fast scan at half a frame gives a check value of 264 mm. A real light may spread its bit planes and do better; this was not tested on the real light.
+- Guide section 3.5 updated (still 24 pages).
+
+## 2026-12-16: Board scans after the new calibration: "No flat table was found"
+
+**Question:** after calibrating again, the Arduino board scans (15:33:28, 15:38:57) look wrong: "No flat table was found, so heights count from the farthest point." The same board scanned on 15 Dec (18:12:11) was right.
+
+### What happened
+
+- **The right camera turned, between 14:35 and 14:54.** Its picture of the lit area moved about 66 pixels to the left (about 2°) and stayed there. The left camera moved about 3 pixels.
+  - Check value of the scans: 0.13 at 14:33, 0.46 at 14:35, 9–10 mm at 14:53 and 14:54.
+  - The camera-window fix in `capture.py` is not the cause: it can shift the picture by 8 pixels at most, and both cameras would shift.
+  - The old calibration on the 15:33 pictures gives a check value of 8.2 mm. Calibrating again was right.
+- **The new calibration (15:24–15:33) measured the lenses badly.** The board was held nearly flat and near the middle:
+
+| | 15 Dec calibration | 16 Dec calibration |
+|---|---|---|
+| positions tilted 20° or more | 9 of 13 (up to 35°) | 2 of 13 (most 6–18°) |
+| part of the light picture covered by the board | 54 % | 44 %, nothing on the left side |
+
+  - Without strongly tilted positions the lens values are poorly determined. They came out very different: picture centres moved 75–95 px, lens bending (k1, k2) 2.5 times larger, right focal length 5 % shorter, light focal lengths 2151/2138 instead of 2224/2224.
+  - Flat surfaces then come out bent: the board top has a hump, +0.5 mm in the middle and −0.5 mm at the ends. 47 % of it lies within 0.2 mm of a plane; on 15 Dec it was 79 %.
+  - `find_table` wants a plane with at least 10 % of the points within 0.2 mm and few points below it. The board fills most of the lit area, and the thin table edge around it is bent too, so no plane is found.
+
+### Test (scratchpad only, the user's calibration file not changed)
+
+The lens values of 15 Dec with the device positions from today's 13 board positions (`cv2.stereoCalibrate` with `CALIB_FIX_INTRINSIC`): errors 0.77 and 0.83 px, right camera 101.9 mm from the light (15 Dec: 104.1; new calibration: 96.7).
+
+| Scan | New calibration | Test calibration |
+|---|---|---|
+| 15:33:28 board | check 0.119, no table, 47 % flat | check 0.073, table found, 76 % flat |
+| 15:38:57 board | check 0.127, no table, 46 % flat | check 0.075, table found, 74 % flat |
+| 15:37:40 washer | check 0.051, table | check 0.065, table |
+| 15:37:54 box | check 0.058, table | check 0.084, table |
+| 15:37:19 bracket | check 0.240, table | check 0.124, table |
+
+If the lens rings (focus) were not touched, the test calibration is usable. The real fix is to calibrate again with the board tilted 25–35° in most positions, to every side, and moved over the whole lit area.
+
 ## 2026-12-16: "Scan images and calibration images have different sizes" and "Too bright"
 
 **Question:** both messages appeared suddenly at 11:40. Why, and can the camera settings be restored?
