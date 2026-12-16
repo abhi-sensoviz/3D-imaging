@@ -2,6 +2,51 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-16: Calibration of 17:29 tilts the scans; a test calibration was installed
+
+**Question:** after calibrating again at 17:29, the first Arduino scan came out kind of flat, the second had a large slant, and a scan of the calibration board was slanted too.
+
+### What happened
+
+- This time the board was tilted, but too far in some positions: 6–55°. Above about 40° the corners are seen at a steep angle and are found less exactly.
+- The lens values came out with large errors: light 1.26 px, cameras 0.88 and 0.91 px (15 Dec: 0.71, 0.62, 0.63). All positions together: 1.43 px. Position 12 was 28 px off.
+- Scans with it:
+
+| Scan | What | Check | Table found |
+|---|---|---|---|
+| 17:29:44 | Arduino (dark: right camera only 26 of 255) | 0.102 | yes |
+| 17:32:09 | Arduino | 0.093 | no |
+| 17:32:43 | Allen key box | 0.075 | yes |
+| 17:33:35 | calibration board | 0.182 | yes, but the board is tilted 2.43° against the table and flat to only 0.41 mm |
+
+### Test calibration (installed at 17:52 with the user's yes)
+
+The lens values of 15 Dec with the device positions from today's board positions (`cv2.stereoCalibrate` with `CALIB_FIX_INTRINSIC`), square 4.75 mm as in settings.ini, position 12 left out:
+
+- left camera 99.0 mm from the light, turned 24.8°; right camera 105.8 mm, turned 25.1°; 204.5 mm apart
+- all positions together 1.43 px (15 Dec: 0.85). The lens values of 15 Dec do not fit today's positions perfectly, but the scans below come out right.
+
+| Scan | Calibration of 17:29 | Test calibration |
+|---|---|---|
+| 17:33:35 board | check 0.182, tilted 2.43°, flat to 0.41 mm | check 0.080; with square 4.61: tilted 0.37°, flat to 0.16 mm |
+| 17:32:09 Arduino | check 0.093, no table | check 0.073, table found |
+| 17:32:43 box | check 0.075 | check 0.043 |
+| 17:29:44 Arduino | check 0.102 | check 0.051 |
+
+- The 17:29 calibration is kept in `~/3D-Scans/old/2026-12-16 17-52-14 calibration.npz` (the 15:33 one is `old/2026-12-16 17-29-29 calibration.npz`).
+- `calibration/check` in settings.ini was set to 0, so the next scan sets the new reference.
+- **The board square is not settled:** settings.ini says 4.75 mm, the calibration of 15 Dec used 4.61 mm. Measure 10 squares with a ruler. A wrong square makes every size wrong by the same factor.
+
+### Also changed: `scan3d.find_table`
+
+The Arduino board covers most of the lit area. The table edge around it is thin and a little bent, and the board top is often flat to only 0.3 mm. With the test calibration, scan 17:32:09 just missed the 0.2 mm limit (score 531, 500 needed). `find_table` now tries 0.2 mm, then 0.3 and 0.4 mm. All four scans above then find a table. On a board that fills the lit area, the board top may be taken as the table (17:32:09: 57 % of the points within 0.3 mm of it).
+
+### For the next calibration
+
+- Tilt the board 20–35° in most positions, to every side (left, right, towards, away), never more than about 40°.
+- Move it over the whole lit area, also the corners.
+- The pictures must not be dark: use Find the best exposure first.
+
 ## 2026-12-16: Exposure over the cameras' whole range
 
 **Request:** use the whole exposure range of the cameras, not only 1 to 12 frames of the light (8.3–100 ms).

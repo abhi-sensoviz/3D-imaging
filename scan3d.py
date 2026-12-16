@@ -450,10 +450,18 @@ def corner_normals(corners, faces, rounds=2):
     return (normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)).astype(np.float32)
 
 
-def find_table(corners, tolerance=0.2, tries=400):
+def find_table(corners, tolerance=None, tries=400):
     """The flat surface under the object, as (up, offset): corners @ up + offset is the height above it.
 
-    Tries planes through three random points. The best one has many points on it and hardly any below it."""
+    Tries planes through three random points. The best one has many points on it and hardly any below it.
+    Without a tolerance it tries 0.2 mm, then 0.3 and 0.4 mm: a circuit board that covers most of the lit area
+    leaves only a thin, slightly bent edge of table, and its own top is often flat to only 0.3 mm."""
+    if tolerance is None:
+        for tolerance in (0.2, 0.3, 0.4):
+            table = find_table(corners, tolerance, tries)
+            if table is not None:
+                return table
+        return None
     rng = np.random.default_rng(0)
     some = corners[rng.integers(0, len(corners), 5000)].astype(np.float64)
     best, table = 0, None
