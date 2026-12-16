@@ -40,26 +40,39 @@ class Piece:
 def table_surface(corners, cell=5.0):
     """The table under every point, and how much its points scatter (mm). The measured table is not quite flat:
     on the real rig its corners are up to about 1.5 mm off. So a gently curved surface (2nd order) is laid through
-    the lowest points of every 5 mm square, leaving out the squares where the object stands."""
+    the lowest points of every 5 mm square that is table.
+    The table squares start with those at height 0, where the scan put the table, and grow square by square to the
+    neighbours that lie on the curved surface. So a table corner that rises slowly is reached, but the top of a
+    flat object is not, even when it is as low as a circuit board (1.6 mm): its edge is a step."""
     x, y, z = corners[:, 0], corners[:, 1], corners[:, 2]
     i, j = np.floor(x / cell).astype(np.int64), np.floor(y / cell).astype(np.int64)
-    key = (i - i.min()) * (j.max() - j.min() + 1) + (j - j.min())
+    i, j = i - i.min(), j - j.min()
+    rows, columns = int(i.max()) + 1, int(j.max()) + 1
+    key = i * columns + j
     order = np.lexsort((z, key))
     cells, start, count = np.unique(key[order], return_index=True, return_counts=True)
     low = order[start + (0.2 * count).astype(int)]     # the lowest 20 % of each square: table, if it is one
     use = count >= 20
-    cx, cy, cz = x[low][use], y[low][use], z[low][use]
+    cells, low = cells[use], low[use]
+    ci, cj = cells // columns, cells % columns
+    cx, cy, cz = x[low], y[low], z[low]
     terms = lambda a, b: np.stack([np.ones_like(a), a, b, a * a, a * b, b * b], axis=1)
-    near = np.abs(cz) < 3.0                            # the scan already puts the table at height 0
-    if near.sum() < 30:
+    table = np.abs(cz) < 0.5                           # the scan already puts the table at height 0
+    if table.sum() < 30:
         return np.zeros(len(corners)), 0.3
-    for _ in range(4):                                 # fit, leave out what is far off (the object), fit again
-        coef = np.linalg.lstsq(terms(cx[near], cy[near]), cz[near], rcond=None)[0]
+    for _ in range(60):                                # fit, then take the neighbours that lie on it, fit again
+        coef = np.linalg.lstsq(terms(cx[table], cy[table]), cz[table], rcond=None)[0]
         off = cz - terms(cx, cy) @ coef
-        spread = 1.4826 * np.median(np.abs(off[near]))
-        near = np.abs(off) < max(0.3, 3 * spread)
+        spread = 1.4826 * np.median(np.abs(off[table]))
+        mask = np.zeros((rows, columns), np.uint8)
+        mask[ci[table], cj[table]] = 1
+        beside = cv2.dilate(mask, np.ones((3, 3), np.uint8))[ci, cj] > 0
+        grown = beside & (np.abs(off) < max(0.3, 3 * spread))
+        if grown.sum() < 30 or np.array_equal(grown, table):
+            break
+        table = grown
     height = terms(x, y) @ coef
-    flat = np.isin(key, cells[use][near])              # points in the squares that are table
+    flat = np.isin(key, cells[table])                  # points in the squares that are table
     scatter = 1.4826 * np.median(np.abs((z - height)[flat])) if flat.sum() > 100 else 0.3
     return height, float(scatter)
 

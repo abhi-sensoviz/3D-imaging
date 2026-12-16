@@ -2,6 +2,23 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-16: Combine of two board scans failed ("The scans do not fit together")
+
+**Question:** the Arduino scans 18:03:47 (flat) and 18:04:50 (tilted a little) did not combine.
+
+- **Cause: Combine's table cut threw away the board in 18:03:47.** The board lay flat, its top 1.6–3.2 mm above the table. `table_surface` took every 5 mm square within 3 mm of the table as possible table, so it laid its curved table through the board top (up to 3.35 mm high) and cut 3 mm above it. Only 9 % of the points were left: the tall parts, 32 × 38 mm, all above 7.6 mm.
+- In 18:04:50 the board lay higher (4.5 mm), so it was kept (89 × 50 mm). One scan was the board, the other a few parts on it: overlap 5.6 %, 10 % is needed.
+- **Fix in `combine.table_surface`:** the table squares start with those within 0.5 mm of height 0 (where the scan put the table) and grow square by square to neighbours that lie on the curved surface. A table corner that rises slowly is still reached; the edge of a board is a step, so its top is not.
+
+| Scan | Before | After |
+|---|---|---|
+| 18:03:47 board | table up to 3.35 mm under it, 14,588 points, 32 × 38 mm | table up to 0.3 mm, 201,288 points, 93 × 53 mm |
+| 18:04:50 board | 190,463 points | 190,089 points |
+| bracket 12:08:34, 12:09:52, 12:10:19, 13:53:07, 13:55:23, 13:55:43 | | the same as before (the table corner up to 1.4–1.7 mm still cut) |
+
+- The two board scans now combine: overlap 97.5 %, gap 0.039 mm, 0 % in empty space. The demo scans too (99 % and 98 %, gap 0.039 mm, turned 45° and 90°).
+- The board was only tilted 3.4° and moved 12 mm between the two scans, so the combined scan adds little. To fill the shadows behind tall parts, turn the board 90° or 180° on the table; to see the sides of the parts, tilt it 20–30°.
+
 ## 2026-12-16: Calibration of 17:29 tilts the scans; a test calibration was installed
 
 **Question:** after calibrating again at 17:29, the first Arduino scan came out kind of flat, the second had a large slant, and a scan of the calibration board was slanted too.
