@@ -1160,7 +1160,7 @@ class Rig(QObject):
         hint = (" It was hardly turned: turn it about a quarter turn each time." if kind == "flat" and abs(planned) > 45
                 and abs((turn + 180) % 360 - 180) < 20 else
                 " It was hardly raised: put something higher under the side, for about 30°." if kind == "tilt"
-                and tilt < 15 else "")
+                and tilt < 20 else "")
         text = (f"Step {number} done." if first else
                 f"Step {number} fits: {step.piece.new:.0%} of it is new surface.{hint}")
         if guide.at < total:

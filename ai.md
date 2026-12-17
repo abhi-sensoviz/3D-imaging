@@ -2,6 +2,24 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-17: Guided scans on the real rig: two wrong fits
+
+**Reports:** "not properly aligning?" (the bar with holes, 11:44–11:50, step 2 turned by a quarter) and "step 4, 5, 6 not attaching anything" (a grid-like part, 11:57–12:00, Top and sides).
+
+**1. Flat turns slid sideways.** Step 2 of the bar fitted with a gap of 0.07 mm, but turned by about 4° and shifted by 2–3 mm: the holes of the two scans were apart (measured by laying the outlines over each other). Point-to-plane ICP cannot see a flat face slide along itself; from above, a turned part shows almost only flat faces (the walls are not seen), so nothing pulled it into place. A second reason in the 11:49:44 scan: the low end of the bar was measured thinly there (1–15 points per 0.5 mm cell instead of about 20), so `piece()`'s speckle filter dropped it, and the two scans did not show the same shape.
+- **Fix: `lay_flat()`** (combine.py). For a scan tilted less than 10° against the first, after the 3D fit the edges of the two top views (outline, rims of holes, steps of more than 1 mm; only surfaces facing up) are laid onto each other with a 2D ICP (`lay_on_edges`: turn about the vertical + shift, from 3 mm down to 0.4 mm reach, worst fifth of the pairs left out). Kept only if overlap, gap and empty space are at least as good, the turn is under 10° and the shift under 5 mm, and only for a fit that already passed. Also done after the final "all scans onto each other" round.
+- Result: the holes of the turned scans now lie 0.2–0.5 mm apart (was 1.4–3 mm), turn measured 89.8–90.1° (was 82–86°).
+- Tried and dropped: an ECC image fit of the top views (made one pair 4 mm worse), and letting the speckle filter close small gaps first (`solid_cells` with closing: it kept more of the thin low end, but also noise along raised edges, and the tilted bracket fit got worse: 10 % in empty space instead of 1 %).
+- The hole distances agree between all of today's scans (45.1 / 44.3 / 8.8 mm, within 0.1 mm), so the calibration of 16 Dec 17:52 is consistent across the field; only the fit was wrong.
+
+**2. A part that looks the same after a half turn fitted half turned.** Step 4 (far side raised) of the grid part fitted turned by 178°: its wall then lay on the wall that step 3 had shown, so it added 1 % and one long wall stayed missing. The right fit (turn 358°, far side up) was found too, with 42 % new surface, gap 0.088 mm, 0 % in empty space, but the score (overlap / gap²) prefers fits that lie on what was seen before.
+- **Fix:** `plan()` now gives the turn about the vertical to prefer: the planned turn for flat steps, and no turn against step 1 for raised steps ("turn it back as in step 1"); none for upside down. In `best_fit`, of the fits that pass every test (empty space at most the least + 3 %, gap at most twice the best's + 0.02 mm) the one nearest to that turn wins (`motion()` turn), then the best score. Step 4 now adds 44 % and both long walls are there.
+- Steps 5 and 6 (left / right side raised) were raised only 16–17°, so they show little of the short ends (3–9 % new). The "hardly raised" hint now comes below 20° (was 15°).
+
+**Tests (final code):** the four real sessions through `fit_step`/`take_step` (bar twice, grid, bracket 13:53/13:55): all steps fit, empty space 0–2 %; the board 18:03:47 as a wrong step 3 is still refused (46 %); normal Combine of the board scans 18:03:47 + 18:04:50: 0.041 mm, 98 % (was 0.039 mm, 99 %); the bracket's tilted steps are the same as before (the edge step does not act on tilted scans).
+
+**Guide:** the source is now in `Docs/guide-src` (rebuilt from the conversation log: the same PDF to the pixel), with a new section 5.7 Guided scans. `python3 build.py` there writes `Docs/3D-Scanner-Guide.pdf`.
+
 ## 2026-12-17: Guided scans
 
 **Request:** a multi-scan option in which the program says how to place the part for each scan, for better combined scans.
@@ -14,13 +32,13 @@ Findings about the scanner, newest first.
   - **All around** (8 scans): Top and sides, then upside down, and upside down turned a quarter.
 - Each step shows a small drawing (seen from above, far side up) and its instruction. The Scan button says "Scan step 2 of 6". Steps can be skipped.
 - After every scan, the scan is fitted onto the scans of the steps before and one combined scan "… guided combined" is saved again (the same folder each time). The single scans stay too ("… guided 1", "… guided 2").
-- The step list shows what was measured: "turned 90° to the left, 5% new surface", "tilted 28°, 12% new surface". If a turn step was hardly turned (under 20°) or a tilt step hardly raised (under 15°), the program says so (the board scan 18:04:50, raised 3.4°, gets "It was hardly raised"). A quarter turn of a flat part rightly adds only a few % of new surface.
+- The step list shows what was measured: "turned 90° to the left, 5% new surface", "tilted 28°, 12% new surface". If a turn step was hardly turned (under 20°) or a tilt step hardly raised (under 20°; was 15° until the 17 Dec fix below), the program says so (the board scan 18:04:50, raised 3.4°, gets "It was hardly raised"). A quarter turn of a flat part rightly adds only a few % of new surface.
 - A scan that does not fit is not taken: the program says why and asks to scan that step again.
 
 ### In combine.py
 
 - `plan(kind, degrees, base)`: first guesses from the plan (all four quarter turns; for a raised side eight directions; upside down with four turns), started from farther away (4 × the rough voxel). People turn by eye and do not know the directions of the table frame, so all directions are tried.
-- Of fits nearly as good as the best (score at least 90 %, same empty space), the one nearest the planned turn wins. It only decides between near-equal fits (symmetric parts); a scan turned the other way still fits the right way.
+- Of fits nearly as good as the best (score at least 90 %, same empty space), the one nearest the planned turn wins. (Changed the same day: see "two wrong fits" above; now any fit that passes every test can win if it is nearest to the planned turn, and raised steps prefer no turn.)
 - `fit()` keeps the poses of scans fitted before (one scan more per step); `surface()` builds the surface after. `why_not()` says in words why a scan did not fit.
 - `motion(pose)`: how far the part was turned (left, seen from above) and tilted.
 - The table frame is right-handed with Z up (`scan3d.upright`), so "to the left, seen from above" is a positive turn about Z.

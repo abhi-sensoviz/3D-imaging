@@ -225,19 +225,21 @@ def plan(kind, degrees, base=0.0, tilt=30.0):
     """How the object was to be placed for a guided scan, compared with the first scan, as seen in the table frame
     (Z up). kind: "flat" (turned by degrees to the left, seen from above), "tilt" (one side raised by tilt degrees,
     from the position of a first scan that was not turned) or "flip" (upside down). base: the turn of the first scan
-    (degrees), if its step was skipped. Returns the first guesses to try (turnings of the object) and the one to prefer
-    if two fits are equally good. People turn by eye and do not know the directions of the table frame, so the guesses
-    cover every quarter turn, and for a tilt every eighth of the directions in which a side can be raised."""
+    (degrees), if its step was skipped. Returns the first guesses to try (turnings of the object) and the turn about
+    the vertical to prefer (degrees to the left, None for upside down). People turn by eye and do not know the
+    directions of the table frame, so the guesses cover every quarter turn, and for a tilt every eighth of the
+    directions in which a side can be raised. A tilted scan is not turned against step 1 ("turn it back as in step
+    1"): that tells which way round a part goes that looks the same after a half turn."""
     up = np.array([0.0, 0.0, 1.0])
     if kind == "flat":
-        moves, prefer = [turning(up, 90 * k) for k in range(4)], turning(up, degrees - base)
+        moves, turn = [turning(up, 90 * k) for k in range(4)], degrees - base
     elif kind == "tilt":                               # the side facing (cos a, sin a, 0) goes up
         moves = [turning(np.cross([np.cos(a), np.sin(a), 0.0], up), tilt) @ turning(up, -base)
                  for a in np.radians(np.arange(0, 360, 45))]
-        prefer = None
+        turn = -base
     else:
-        moves, prefer = [turning(up, 90 * k) @ turning([1.0, 0.0, 0.0], 180) for k in range(4)], None
-    return SimpleNamespace(moves=moves, prefer=prefer)
+        moves, turn = [turning(up, 90 * k) @ turning([1.0, 0.0, 0.0], 180) for k in range(4)], None
+    return SimpleNamespace(moves=moves, turn=turn)
 
 
 def planned_guesses(source, target, moves):
@@ -263,16 +265,13 @@ def motion(pose):
     return float(np.degrees(np.arctan2(move[1, 0], move[0, 0]))) % 360, tilt
 
 
-def angle_between(a, b):
-    return float(np.degrees(np.arccos(np.clip((np.trace(a @ b.T) - 1) / 2, -1, 1))))
-
-
 def best_fit(p, target, fitted, voxel, finest):
     """Every first guess pulled tight: pose, overlap, gap and empty (see in_empty_space). Of the good ones, those
     with the least surface in empty space; of these the one with the most points on the target for its gap
     (overlap / gap²): a symmetric object may also fit turned over, with more overlap but a much larger gap.
-    A guided scan (p.plan) also starts from the planned positions, from farther away, and of fits nearly as good as
-    the best, the one closest to the planned turn wins."""
+    A guided scan (p.plan) also starts from the planned positions, from farther away, and of the fits that pass every
+    test (with about as little in empty space and at most about twice the gap), the one nearest to the planned turn
+    about the vertical wins."""
     source = cloud(p.points, p.normals)
     guesses = [(guess, voxel) for guess in rough_fits(source, target, voxel)]
     if p.plan is not None:
@@ -287,9 +286,14 @@ def best_fit(p, target, fitted, voxel, finest):
     least = min(f[3] for f in good)
     score = lambda f: f[1] / f[2] ** 2
     best = max((f for f in good if f[3] <= least + 0.01), key=score)
-    if p.plan is not None and p.plan.prefer is not None:
-        near = [f for f in good if f[3] <= least + 0.01 and score(f) >= 0.9 * score(best)]
-        best = min(near, key=lambda f: angle_between(f[0][:3, :3], p.plan.prefer.T))
+    if p.plan is not None and p.plan.turn is not None:
+        # The score favours fits that lie on what was seen before. But a part that looks the same after a half turn
+        # also fits half turned, onto the walls seen before, with more overlap and nothing new. A guided scan says
+        # how the part was turned, so of the fits that pass every test, the one nearest to that turn wins.
+        off = lambda f: abs((motion(f[0])[0] - p.plan.turn + 180) % 360 - 180)
+        near = [f for f in good if f[3] <= least + 0.03 and f[2] <= 2 * best[2] + 0.02]
+        closest = min(off(f) for f in near)
+        best = max((f for f in near if off(f) <= closest + 10), key=score)
     return best
 
 
@@ -340,6 +344,87 @@ def agreement(source, target, pose):
     return float(np.mean(near)), float(np.sqrt(np.mean(across ** 2))) if len(across) else np.inf
 
 
+def facing_up(points, normals, pose):
+    """The points, moved by pose, of the surfaces that then face up: what a top view shows."""
+    turn = pose[:3, :3]
+    return (points @ turn.T + pose[:3, 3])[(normals @ turn.T)[:, 2] > 0.7]
+
+
+def top_edges(points, lo, shape, px, floor):
+    """The edges of a top view of these points (mm): the outline, the rims of holes, and steps of more than 1 mm.
+    lo, shape, px: where the top view starts (mm), its size (squares) and the size of a square (mm). floor: a height
+    below all points."""
+    i, j = ((points[:, 1] - lo[1]) / px).astype(int), ((points[:, 0] - lo[0]) / px).astype(int)
+    order = np.argsort(points[:, 2])                   # the highest point of every square is written last
+    high = np.zeros(shape, np.float32)
+    high[i[order], j[order]] = points[order, 2] - floor
+    square = np.ones((3, 3), np.uint8)
+    high = cv2.morphologyEx(high, cv2.MORPH_CLOSE, square)
+    have = (high > 0).astype(np.uint8)
+    rim = have > cv2.erode(have, square)
+    step = (have > 0) & (cv2.dilate(high, square) - cv2.erode(np.where(have > 0, high, np.float32(1e6)), square) > 1.0)
+    i, j = np.nonzero(rim | step)
+    return np.c_[lo[0] + (j + 0.5) * px, lo[1] + (i + 0.5) * px]
+
+
+def lay_on_edges(source, target, px):
+    """The turn about the vertical and the shift (4 x 4) that lay the edges of the top view of the source points
+    onto those of the target points: ICP in the plane, from far to near. None if too few edges meet."""
+    both = np.vstack([source, target])
+    lo = both[:, :2].min(0) - 2
+    shape = (int(np.ptp(both[:, 1]) / px) + 20, int(np.ptp(both[:, 0]) / px) + 20)
+    floor = float(both[:, 2].min()) - 1
+    mine, theirs = top_edges(source, lo, shape, px, floor), top_edges(target, lo, shape, px, floor)
+    if len(mine) < 50 or len(theirs) < 50:
+        return None
+    search = o3d.core.nns.NearestNeighborSearch(o3d.core.Tensor(np.c_[theirs, np.zeros(len(theirs))]))
+    search.knn_index()
+    turn, shift = np.eye(2), np.zeros(2)
+    for reach in (15, 10, 5, 3, 2):                    # squares
+        for _ in range(15):
+            moved = mine @ turn.T + shift
+            index, distance2 = (a.numpy() for a in search.knn_search(o3d.core.Tensor(np.c_[moved, np.zeros(len(moved))]), 1))
+            d = np.sqrt(distance2[:, 0])
+            near = d < reach * px
+            if near.sum() < 50:
+                return None
+            near &= d <= np.percentile(d[near], 80)    # the worst fifth: mostly edges that only one scan shows
+            a, b = moved[near], theirs[index[near, 0]]
+            ca, cb = a.mean(0), b.mean(0)
+            u, _, vt = np.linalg.svd((a - ca).T @ (b - cb))
+            r = vt.T @ np.diag([1.0, np.linalg.det(vt.T @ u.T)]) @ u.T
+            turn, shift = r @ turn, r @ (shift - ca) + cb
+    move = np.eye(4)
+    move[:2, :2], move[:2, 3] = turn, shift
+    return move
+
+
+def lay_flat(p, pose, target, fitted, finest, now):
+    """Pulling surfaces together cannot see a flat face slide along itself. A part that was only turned on the table
+    shows mostly flat faces from above, so its scan can end up turned by a few degrees and shifted by a millimetre
+    or two, with a small gap all the same. So for a scan tilted less than 10° against the first, the edges of the
+    top views (outline, holes, steps) are laid onto each other as well: a turn about the vertical and a shift. Kept
+    if the scan then agrees with the others at least as well. now: overlap, gap and empty at pose. Returns pose,
+    overlap, gap and empty."""
+    if motion(pose)[1] > 10:
+        return (pose, *now)
+    mine = facing_up(p.points, p.normals, pose)
+    theirs = facing_up(np.asarray(target.points), np.asarray(target.normals), np.eye(4))
+    move = lay_on_edges(mine, theirs, max(0.2, finest)) if len(mine) > 500 and len(theirs) > 500 else None
+    if move is None:
+        return (pose, *now)
+    middle = mine.mean(0)
+    turned = abs(np.degrees(np.arctan2(move[1, 0], move[0, 0])))
+    if turned > 10 or np.linalg.norm(move[:3, :3] @ middle + move[:3, 3] - middle) > 5:
+        return (pose, *now)
+    pose2 = move @ pose
+    overlap, gap = agreement(thin(cloud(p.points, p.normals), finest), thin(target, finest), pose2)
+    empty = in_empty_space(p, pose2, fitted)
+    if empty <= now[2] + 0.01 and gap <= now[1] * 1.1 + 0.005 and overlap >= now[0] - 0.03:
+        return pose2, overlap, gap, empty
+    return (pose, *now)
+
+
 def combine(pieces, step=lambda text, part: None):
     """Fit every piece onto the first one. Returns the corners, brightness and triangles of the joined surface, and
     all measured points with their brightness. The pieces get their pose (None if one does not fit), overlap, gap
@@ -369,6 +454,7 @@ def fit(pieces, step=lambda text, part: None):
             fitted = [q for q in pieces if q.pose is not None]
             pose, p.overlap, p.gap, p.empty = best_fit(p, model, fitted, voxel, finest)
             if p.overlap >= MIN_OVERLAP and p.gap <= MAX_GAP and p.empty <= MAX_EMPTY:
+                pose, p.overlap, p.gap, p.empty = lay_flat(p, pose, model, fitted, finest, (p.overlap, p.gap, p.empty))
                 p.pose, p.new, done = pose, 1.0 - p.overlap, done + 1
                 model = thin(model + p.cloud(), finest / 2)
             else:
@@ -385,6 +471,9 @@ def fit(pieces, step=lambda text, part: None):
         for p in fitted[1:]:
             others = thin(sum((q.cloud() for q in fitted if q is not p), o3d.geometry.PointCloud()), finest / 2)
             p.pose, p.overlap, p.gap = fine_fit(cloud(p.points, p.normals), others, p.pose, 2 * finest, finest)
+            rest = [q for q in fitted if q is not p]
+            p.pose, p.overlap, p.gap, p.empty = lay_flat(p, p.pose, others, rest, finest,
+                                                         (p.overlap, p.gap, in_empty_space(p, p.pose, rest)))
     return size
 
 
