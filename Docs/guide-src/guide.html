@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3D Scanner – light setup, calibration and scanning</title>
+<style>
+@page {
+  size: A4;
+  margin: 15mm 15mm 17mm 15mm;
+  @bottom-left { content: "3D Scanner guide · light, calibration, scanning"; font: 7.5pt "Ubuntu Sans", sans-serif; color: #8a8f98; }
+  @bottom-right { content: counter(page); font: 8pt "Ubuntu Sans", sans-serif; color: #8a8f98; }
+}
+@page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif; font-size: 9.8pt; line-height: 1.45; color: #1f2328;
+       font-variant-ligatures: none; counter-reset: fig; }
+p { margin: 0 0 5pt; }
+h1, h2, h3 { color: #0f172a; line-height: 1.2; break-after: avoid; }
+h1 { break-before: page; font-size: 21pt; margin: 0 0 4pt; padding-bottom: 6pt; border-bottom: 3px solid #2563eb; }
+h1 .n { display: inline-block; min-width: 26pt; color: #2563eb; }
+.lead { font-size: 10.8pt; color: #334155; margin: 6pt 0 10pt; }
+h2 { font-size: 13pt; margin: 15pt 0 5pt; }
+h2 .n { color: #2563eb; margin-right: 4pt; }
+h3 { font-size: 10.6pt; margin: 10pt 0 3pt; }
+ul, ol { margin: 0 0 6pt; padding-left: 16pt; }
+li { margin: 0 0 2.5pt; }
+code { font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace; font-size: 9pt; background: #f1f5f9; padding: 0 2.5pt; border-radius: 3px; }
+.b { display: inline-block; font-weight: 600; font-size: 9pt; line-height: 1.25; padding: 0.5pt 4pt; border-radius: 4px;
+     background: #e8efff; border: 1px solid #bcd0fb; color: #1e3a8a; white-space: nowrap; }
+.m { color: #374151; background: #f3f4f6; border-radius: 3px; padding: 0 1.5pt; font-style: italic; }
+.box { border-radius: 7px; padding: 7pt 10pt 4pt; margin: 8pt 0; break-inside: avoid; }
+.box > .t { font-weight: 700; margin-bottom: 2pt; }
+.rig { background: #eef4ff; border-left: 4px solid #2563eb; }
+.rig > .t { color: #1d4ed8; }
+.tip { background: #effaf3; border-left: 4px solid #16a34a; }
+.tip > .t { color: #15803d; }
+.warn { background: #fff7e6; border-left: 4px solid #f59e0b; }
+.warn > .t { color: #b45309; }
+figure { margin: 8pt 0 10pt; break-inside: avoid; counter-increment: fig; }
+figure img { display: block; width: 100%; }
+figure .shot { border: 1px solid #cbd5e1; border-radius: 6px; }
+figcaption { font-size: 8.4pt; color: #57606a; margin-top: 4pt; line-height: 1.35; }
+figcaption::before { content: "Figure " counter(fig) ". "; font-weight: 700; color: #374151; }
+table { width: 100%; border-collapse: collapse; margin: 5pt 0 9pt; font-size: 9pt; break-inside: auto; }
+th { text-align: left; background: #f1f5f9; color: #0f172a; font-weight: 700; padding: 4pt 6pt; border-bottom: 1.5px solid #cbd5e1; }
+td { padding: 3.6pt 6pt; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+tr { break-inside: avoid; }
+td.k { font-weight: 600; white-space: nowrap; color: #0f172a; }
+.steps { list-style: none; padding-left: 0; counter-reset: st; margin: 6pt 0 8pt; }
+.steps > li { position: relative; padding-left: 25pt; margin-bottom: 6pt; counter-increment: st; break-inside: avoid; }
+.steps > li::before { content: counter(st); position: absolute; left: 0; top: -0.5pt; width: 17pt; height: 17pt; border-radius: 50%;
+                      background: #2563eb; color: white; font-weight: 700; font-size: 9pt; text-align: center; line-height: 17pt; }
+.check { list-style: none; padding-left: 0; }
+.check > li { position: relative; padding-left: 19pt; margin-bottom: 4pt; }
+.check > li::before { content: ""; position: absolute; left: 1pt; top: 2pt; width: 9pt; height: 9pt; border: 1.4px solid #334155; border-radius: 2px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt; }
+.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6pt; }
+.three img { border-radius: 4px; }
+.pos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7pt 8pt; margin-top: 4pt; }
+.pos div { font-size: 8.3pt; line-height: 1.3; color: #1f2328; break-inside: avoid; }
+.pos img { width: 100%; display: block; margin-bottom: 2pt; }
+.pos b { color: #2563eb; margin-right: 2pt; }
+.cards { display: grid; gap: 5pt 5pt; margin: 4pt 0 8pt; }
+.cards.c6 { grid-template-columns: repeat(6, 1fr); }
+.cards.c7 { grid-template-columns: repeat(7, 1fr); }
+.cards div { font-size: 7.4pt; color: #475569; text-align: center; line-height: 1.2; }
+.cards img { width: 100%; display: block; border: 1px solid #cbd5e1; margin-bottom: 1.5pt; }
+.quote { font-family: "Ubuntu Sans", sans-serif; background: #111827; color: #e5e7eb; border-radius: 6px; padding: 7pt 10pt; font-size: 9pt; margin: 5pt 0 8pt; line-height: 1.5; }
+.small { font-size: 8.4pt; color: #57606a; }
+.keep { break-inside: avoid; }
+/* cover */
+.cover { height: 265mm; display: flex; flex-direction: column; }
+.cover .kicker { color: #2563eb; font-weight: 700; letter-spacing: 1.5pt; text-transform: uppercase; font-size: 9pt; margin-top: 4mm; }
+.cover .title { font-size: 38pt; font-weight: 700; color: #0f172a; margin: 2mm 0 0; line-height: 1.05; }
+.cover .sub { font-size: 17pt; color: #334155; margin: 2mm 0 5mm; }
+.cover .rigline { font-size: 10pt; color: #475569; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 5pt 0; }
+.cover .fig { width: 150mm; margin: 5mm auto 3mm; display: block; }
+.cover .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6pt; margin-top: auto; }
+.cover .flow div { background: #f1f5f9; border-radius: 8px; padding: 7pt 8pt; font-size: 8.6pt; color: #334155; line-height: 1.35; }
+.cover .flow b { display: block; color: #0f172a; font-size: 10.5pt; margin-bottom: 2pt; }
+.cover .flow i { color: #2563eb; font-style: normal; font-weight: 700; }
+.cover .date { margin-top: 6mm; color: #64748b; font-size: 9pt; }
+/* contents */
+.tochead { font-size: 21pt; margin: 0 0 8pt; padding-bottom: 6pt; border-bottom: 3px solid #2563eb; break-before: page; color: #0f172a; }
+nav a { display: flex; align-items: baseline; text-decoration: none; color: #1f2328; padding: 0.7pt 0; line-height: 1.3; }
+nav a .tn { width: 26pt; color: #2563eb; font-weight: 600; }
+nav a .tt { flex: 1; border-bottom: 1px dotted #cbd5e1; margin-right: 6pt; }
+nav a .tp { width: 18pt; text-align: right; color: #475569; }
+nav a.t1 { font-weight: 700; font-size: 10.2pt; margin-top: 5pt; }
+nav a.t2 { padding-left: 14pt; font-size: 9.1pt; }
+nav a.t2 .tn { width: 26pt; font-weight: 400; }
+</style>
+</head>
+<body>
+
+<!-- ================= COVER ================= -->
+<section class="cover">
+  <div class="kicker">Step-by-step guide</div>
+  <div class="title">3D Scanner</div>
+  <div class="sub">Light setup, calibration and scanning</div>
+  <div class="rigline">For your rig: XX3D-013 light, 200 mm above the table · two Basler acA1440-73gm cameras · 6 mm lenses · the program <code>scan3d</code></div>
+  <img class="fig" src="fig/front.svg" alt="">
+  <div class="flow">
+    <div><b>1 &nbsp;Set up the light</b>Mount, connect, focus.<br><i>Once</i> · Part 2</div>
+    <div><b>2 &nbsp;Set up the cameras</b>Place, aim, focus, exposure.<br><i>Once</i> · Part 3</div>
+    <div><b>3 &nbsp;Calibrate</b>13 positions of a printed board. About 10 minutes.<br><i>Once, and after anything moves</i> · Part 4</div>
+    <div><b>4 &nbsp;Scan</b>Put the object in, press Scan. About 20 seconds.<br><i>Every object</i> · Part 5</div>
+  </div>
+  <div class="date">15 December 2026</div>
+</section>
+
+<!-- ================= CONTENTS ================= -->
+<div class="tochead">Contents</div>
+<nav><!--TOC--></nav>
+<div class="box tip" style="margin-top:10pt">
+  <div class="t">How to read this guide</div>
+  <ul>
+    <li>Words in a blue frame, like <span class="b">Scan</span>, are buttons and boxes in the program.</li>
+    <li>Text in grey, like <span class="m">Board seen</span>, is what the program writes on the screen.</li>
+    <li>Blue boxes called <b>Your rig</b> give the numbers for your setup.</li>
+    <li>The pictures of the program come from its demo (<code>./start.sh --demo</code>). The demo has other sizes than your rig, for example 12 mm squares. Your screen shows your own numbers.</li>
+  </ul>
+</div>
+
+<!-- ================= PART 1 ================= -->
+<h1 id="p1"><span class="n">1</span> How the scanner works</h1>
+<p class="lead">The light shows stripe pictures on the object. Both cameras photograph every picture. On a flat table the stripes are straight; on an object they bend. From how much they bend, the program calculates the height of every point.</p>
+<p>For this, the program must know exactly where the light and the two cameras are, and how their lenses bend the picture. It learns this once, from a printed checkerboard: this is the <b>calibration</b>. After that, every scan takes only a few seconds.</p>
+
+<figure>
+  <div class="three"><img src="img/real_left_white.jpg" alt=""><img src="img/real_left_8waves.jpg" alt=""><img src="img/real_left_64waves.jpg" alt=""></div>
+  <figcaption>Your rig on 14 December 2026, left camera. From left: the white picture, 8 waves, 64 waves. The stripes are sharp, so the light and the cameras work. There is no checkerboard in these photos. That is why the calibration said <span class="m">No checkerboard seen</span> (see 4.7).</figcaption>
+</figure>
+
+<h2 id="s1-1"><span class="n">1.1</span> How stripes give a position</h2>
+<p>Every stripe picture is a smooth wave of light and dark. The light shows the same wave several times, and each time it moves the wave a little. From how bright one camera pixel gets in each of these pictures, the program finds exactly where in the wave this pixel is. Fine waves (64 across the picture) give the exact place. Coarse waves (1 and 8 across the picture) tell which of the 64 waves it is.</p>
+<p>In the end the program knows, for every camera pixel, which column of the light shines on it. Then it is simple geometry: a camera pixel looks along a straight line, and a light column is a flat sheet of light. Where they cross, there is the point. With two cameras each point is measured in two ways, and the program compares them: that is the <b>check value</b>.</p>
+<figure>
+  <img src="img/views.png" alt="">
+  <figcaption>Demo pictures. Left: the white picture. Middle: fine stripes. Right: the light column that the program found for every pixel. The red circle is the same point in both cameras: in both it has light column 779.</figcaption>
+</figure>
+
+<h2 id="s1-2"><span class="n">1.2</span> Words used in this guide</h2>
+<table>
+  <tr><td class="k">Light</td><td>The projector, XX3D-013.</td></tr>
+  <tr><td class="k">Picture</td><td>One image that the light shows, for example white or a stripe picture. (The maker calls it a “card”.)</td></tr>
+  <tr><td class="k">Slot</td><td>A place in the light's memory for one picture. The light has slots 0 to 22.</td></tr>
+  <tr><td class="k">Board</td><td>The printed checkerboard, glued on a flat plate.</td></tr>
+  <tr><td class="k">Position</td><td>One place of the board during the calibration. You take 10 to 13 of them.</td></tr>
+  <tr><td class="k">Lens error</td><td>How well the calculated lenses fit the photos, in pixels. Small is good: below 0.5.</td></tr>
+  <tr><td class="k">Check value</td><td>How much the two ways of measuring differ, in mm. Small is good.</td></tr>
+</table>
+
+<h2 id="s1-3"><span class="n">1.3</span> What you need</h2>
+<ul class="check">
+  <li>The rig: the light and both cameras on one stiff frame, 200 mm above the table.</li>
+  <li>The PC with the program. It starts with <code>scan3d/start.sh</code>.</li>
+  <li>The board: the file <code>scan3d/board_5mm_A4.pdf</code>, printed and glued on a flat plate (4.2).</li>
+  <li>A caliper and a ruler.</li>
+  <li>Matt white spray for shiny objects (scanning spray, or the developer spray used for crack testing).</li>
+  <li>Modelling clay or a small stand, to hold the board and small objects still.</li>
+</ul>
+
+<!-- ================= PART 2 ================= -->
+<h1 id="p2"><span class="n">2</span> Set up the light</h1>
+<p class="lead">The light must be fixed, warm, focused and connected. The stripe pictures are the program's job: it stores them in the light by itself.</p>
+
+<h2 id="s2-1"><span class="n">2.1</span> Your rig in numbers</h2>
+<table>
+  <tr><th style="width:36%">What</th><th>Value</th></tr>
+  <tr><td class="k">Light above the table</td><td>200 mm</td></tr>
+  <tr><td class="k">Lit area on the table</td><td>120 × 70 mm (you measured it)</td></tr>
+  <tr><td class="k">Picture of the light</td><td>1280 × 720 pixels. One light pixel is about 0.09 mm on the table.</td></tr>
+  <tr><td class="k">Cameras</td><td>2 × Basler acA1440-73gm: 1440 × 1080 pixels, black and white, network cable (GigE)</td></tr>
+  <tr><td class="k">Lenses</td><td>6 mm, f/1.2, made for 1/1.8" sensors</td></tr>
+  <tr><td class="k">Camera view on the table</td><td>About 176 × 132 mm. One camera pixel is about 0.12 mm.</td></tr>
+  <tr><td class="k">Largest object</td><td>It must fit into the lit area: 120 × 70 mm.</td></tr>
+  <tr><td class="k">Board</td><td>11 × 8 inner corners, 5 mm squares</td></tr>
+</table>
+
+<h2 id="s2-2"><span class="n">2.2</span> Mount everything stiff</h2>
+<ul>
+  <li>After the calibration, the light and the cameras must not move, not even by 0.1 mm. Mount all three on one stiff bar or plate, and tighten every screw.</li>
+  <li>Fix the cables with cable ties, so that a pulled cable cannot turn a camera.</li>
+  <li>The table under the object must be stable too. No fans or motors on the same table.</li>
+  <li>Point the light down at the table. Your first photos suggest that the light sends its picture out at an angle, as most projectors do. So the middle of the lit area may not be straight below the lens. That is normal: always aim the cameras at the lit area itself.</li>
+  <li>Keep the air vents of the light free. Do not look into its lens.</li>
+</ul>
+
+<h2 id="s2-3"><span class="n">2.3</span> Cables</h2>
+<div class="two" style="align-items:start">
+  <figure style="margin-top:2pt"><img src="img/back.png" alt=""><figcaption>The back of the light.</figcaption></figure>
+  <div>
+    <ul>
+      <li><b>12 V input:</b> the power supply of the light (12 V ± 1.2 V).</li>
+      <li><b>Power switch.</b></li>
+      <li><b>USB 3.0:</b> the cable to the PC. The program sends all commands through this cable. On the PC the light appears as <code>/dev/ttyUSB0</code>.</li>
+      <li><b>KEY1, KEY2:</b> not needed.</li>
+      <li>Inside, the light has a trigger output for cameras (J5). You need it only for the fast scan (5.7). The normal scan does not use it.</li>
+    </ul>
+  </div>
+</div>
+
+<h2 id="s2-4"><span class="n">2.4</span> Connect the light in the program</h2>
+<ol class="steps">
+  <li>Switch the light on. Plug its USB cable into the PC.</li>
+  <li>Start the program. In a terminal: <code>cd ~/Desktop/Development/Dlp-Light-3d/scan3d</code> and then <code>./start.sh</code></li>
+  <li>The first time only: on the <span class="b">Light</span> page, card <span class="m">Connect the light</span>, choose the port (<code>/dev/ttyUSB0</code>) and press <span class="b">Connect</span>. From then on the program connects by itself, as long as you use the same USB socket.</li>
+  <li>At the top right you see <span class="m">● Connected to /dev/ttyUSB0</span>. A <b>green</b> dot means the light answers. A <b>yellow</b> dot with <span class="m">but the light does not answer</span>: check the 12 V power and the switch, then pull the USB cable out and plug it in again.</li>
+</ol>
+<div class="box warn"><div class="t">Only one program at a time</div>Only one program can talk to the light. Close the maker's control panel before you start this program. <span class="b">Disconnect</span> on the Light page frees the light for another program.</div>
+<figure>
+  <img class="shot" src="shots/l1_light.png" alt="">
+  <figcaption>The Light page (demo). Left: the controls. Right: all pictures. One click on a small picture shows it. Built in: the pictures of the maker, drawn from the manual, so the real ones can look a little different. Stored in the light: slots 0 to 22. Stripes that are too thin for a small picture are shown larger and marked ×2, ×3 and so on: ×4 means the first quarter of the picture, 4 times larger. The light itself always shows the whole picture.</figcaption>
+</figure>
+
+<h2 id="s2-5"><span class="n">2.5</span> The controls of the light</h2>
+<table>
+  <tr><th style="width:24%">Control</th><th>What it does</th><th style="width:27%">Use</th></tr>
+  <tr><td class="k">Light On / Off</td><td>Switches the lamp of the light.</td><td>On</td></tr>
+  <tr><td class="k">Brightness</td><td>How bright the light is: 0 to 249. The same slider is on the Cameras page.</td><td>Set it together with the exposure (3.5).</td></tr>
+  <tr><td class="k">Focus</td><td><span class="b">Back</span> and <span class="b">Forward</span> turn the focus motor of the light. Hold a button to keep turning.</td><td>Make the picture sharp on the object (3.4).</td></tr>
+  <tr><td class="k">Colour</td><td>Only for colour models.</td><td>Leave it.</td></tr>
+  <tr><td class="k">Mode</td><td><span class="m">Normal, stays on</span> or <span class="m">off after 3 minutes</span>. The “Test” modes are not needed.</td><td>Normal, stays on</td></tr>
+  <tr><td class="k">After power-on, show</td><td>A picture that appears when the light gets power. This works while this program is open. Without the program it is not tested on your light yet.</td><td>Nothing, or the cross</td></tr>
+</table>
+<p>The four tabs on the right: <span class="b">Show a picture</span> (one click shows it), <span class="b">Store pictures</span> (your own pictures, see 2.6), <span class="b">Play</span> (the light plays a series of slots by itself) and <span class="b">All commands</span> (every command of the light, also as raw bytes).</p>
+
+<h2 id="s2-6"><span class="n">2.6</span> Pictures in the light: the program does it for you</h2>
+<p>The light keeps up to 23 pictures in its memory, in slots 0 to 22. For the calibration and for scanning, the program needs its own stripe pictures there. It stores them by itself:</p>
+<table>
+  <tr><th style="width:30%">Set</th><th>Slots</th><th>Pictures</th></tr>
+  <tr><td class="k">Calibration set</td><td>0 to 20</td><td>21: white, 10 with vertical stripes, 10 with horizontal stripes</td></tr>
+  <tr><td class="k">Scan set</td><td>0 to 17</td><td>18: white, black, 16 with vertical stripes</td></tr>
+  <tr><td class="k">White</td><td>0</td><td>The first picture of both sets</td></tr>
+</table>
+<p>Storing takes about 1.2 seconds per picture: about 25 seconds for the calibration set and about 21 seconds for the scan set. The program does it once after every start, and again each time you change between calibrating and scanning, because both sets use the same slots. The bar at the bottom then says <span class="m">Storing picture 5 of 21 in the light</span>. After that, every picture needs only one short command. All pictures are shown in A.1.</p>
+<div class="box rig"><div class="t">Your rig: “white” shows stripes</div>For the maker's “white” command (number 0x30), your light shows vertical stripes, not white. The program therefore always uses its own white picture. If you show pictures with the maker's control panel in between, nothing breaks: the program simply stores its own pictures again.</div>
+<p><b>Your own pictures</b> go into slot 21 or 22 (tab <span class="b">Store pictures</span>). The program overwrites slots 0 to 20. Slots 21 and 22 have not been tried on your light yet.</p>
+
+<h2 id="s2-7"><span class="n">2.7</span> Warm-up and room light</h2>
+<ul>
+  <li>In the first hour the light gets warm, and while it warms up, its picture moves a tiny bit. For the best accuracy, switch it on about <b>60 minutes</b> before you calibrate, and calibrate and scan with the light warm. For a quick test, 10 minutes are enough.</li>
+  <li>Normal room light is fine: in your first photos very little room light reached the cameras. Avoid sunlight on the table, and lamps that flicker or change during a scan.</li>
+</ul>
+
+<!-- ================= PART 3 ================= -->
+<h1 id="p3"><span class="n">3</span> Set up the cameras</h1>
+<p class="lead">Both cameras must see the whole lit area, sharp and well exposed, from the left and from the right of the light.</p>
+
+<h2 id="s3-1"><span class="n">3.1</span> Where to put the cameras</h2>
+<figure style="width:82%; margin-left:auto; margin-right:auto">
+  <img src="fig/front.svg" alt="">
+  <figcaption>Your rig, seen from the front. The light and both cameras are on one bar, 200 mm above the table. Both cameras look at the middle of the lit area.</figcaption>
+</figure>
+<ol class="steps">
+  <li>Put the cameras <b>left and right of the light</b>, on the same bar, along the long side of the lit area (the 120 mm side). The stripes run across this line, and that is what the measurement needs.</li>
+  <li>Each camera <b>75 to 85 mm</b> from the light, centre to centre. 55 to 115 mm also works. Farther apart, the heights get a little more exact, but there are more shadows next to tall parts.</li>
+  <li>At about the <b>same height</b> as the light, 200 mm above the table.</li>
+  <li><b>Turned in by about 20 to 25°</b>, so that each camera looks at the middle of the lit area.</li>
+  <li>Both cameras <b>the same way up</b>, with the long side of the picture along the bar. If not, the program says <span class="m">mount both cameras the same way up, with the long side of the image horizontal</span>.</li>
+</ol>
+<div class="box rig"><div class="t">Your rig</div>From your first photos, your cameras are about 85 mm from the light and turned about 25°. That is good: leave them where they are.</div>
+<p>Which camera is “left” does not matter for the result. But after the calibration, do not swap the cameras, and do not press <span class="b">Swap left and right</span>.</p>
+<p>If you ever change the height of the light, everything changes with it. Then calibrate again.</p>
+<table>
+  <tr><th>Light above the table</th><th>Lit area</th><th>Each camera from the light</th><th>Board squares</th></tr>
+  <tr><td class="k">200 mm (yours)</td><td>120 × 70 mm</td><td>75–85 mm</td><td>5 mm</td></tr>
+  <tr><td class="k">300 mm</td><td>182 × 102 mm</td><td>about 110 mm</td><td>8 mm</td></tr>
+  <tr><td class="k">450 mm</td><td>273 × 153 mm</td><td>about 165 mm</td><td>12 mm</td></tr>
+</table>
+
+<h2 id="s3-2"><span class="n">3.2</span> What each camera sees</h2>
+<figure>
+  <div class="two"><img src="fig/view_5mm.svg" alt=""><img src="fig/view_12mm.svg" alt=""></div>
+  <figcaption>What the left camera sees (drawing to scale). Grey: the lit area, 120 × 70 mm. It fills about 2/3 of the picture width. Left: the 5 mm board fits into the lit area. Right: a board with 12 mm squares is larger than the lit area. Its outer part stays dark, and the calibration fails.</figcaption>
+</figure>
+<p>The lit area looks a little slanted, larger at one end, because the camera looks at it from the side. That is normal; the calibration takes care of it. For the calibration, the whole board must be inside the lit area and inside both camera pictures. For scanning, the object must be inside the lit area: only lit parts can be measured.</p>
+
+<h2 id="s3-3"><span class="n">3.3</span> The lens: aperture, focus, lock</h2>
+<p>Your lenses open up to f/1.2. That gives a lot of light, but only a thin layer of the object is sharp. Turn the <b>aperture ring to 5.6</b>:</p>
+<table>
+  <tr><th>Aperture</th><th>Sharp depth at 200 mm</th><th>Light, compared to f/1.2</th></tr>
+  <tr><td class="k">1.2</td><td>about 2 cm</td><td>all of it</td></tr>
+  <tr><td class="k">2.8</td><td>about 5 cm</td><td>1/5</td></tr>
+  <tr><td class="k">4</td><td>about 7 cm</td><td>1/11</td></tr>
+  <tr><td class="k">5.6 &nbsp;(use this)</td><td>about 10 cm</td><td>1/22</td></tr>
+  <tr><td class="k">8</td><td>about 15 cm</td><td>1/44, and the pictures get a little softer</td></tr>
+</table>
+<ul>
+  <li><b>Focus</b> with the checkerboard picture of the light (3.4, step 3), at the middle height of your objects.</li>
+  <li><b>Lock</b> both rings with their small screws when aperture and focus are right. From then on, do not touch the lenses. If you do, calibrate again.</li>
+</ul>
+
+<h2 id="s3-4"><span class="n">3.4</span> The Cameras page, step by step</h2>
+<ol class="steps">
+  <li><b>Choose the cameras.</b> At the top, choose <span class="b">Left camera</span> and <span class="b">Right camera</span>, then press <span class="b">Use these cameras</span>. Yours are <code>Basler-acA1440-73gm-25040060</code> (left) and <code>…-41944119</code> (right). The program remembers them.</li>
+  <li><b>Aim</b> (card 1). Put the object or the board in its place. Press <span class="b">Show the cross</span> and tick <span class="b">Mark the middle of the pictures</span>. Turn each camera until the cross of the light is on the middle mark of its picture.</li>
+  <li><b>Focus</b> (card 2). Press <span class="b">Show the checkerboard</span>. First the light: hold <span class="b">Back</span> or <span class="b">Forward</span> until the checkerboard on the object is sharp. Then each lens: turn its focus ring slowly and watch the <span class="m">Sharpness</span> line under the picture. It goes up, then down. Turn back until it touches the dashed line again: that was the sharpest point.</li>
+  <li><b>Exposure</b> (card 3). See 3.5.</li>
+</ol>
+<figure>
+  <img class="shot" src="shots/c2_focus.png" alt="">
+  <figcaption>The Cameras page (demo) while focusing: the light shows its checkerboard. Under each picture: the sharpness line and a note about the brightness. Below: the three cards Aim, Focus and Exposure.</figcaption>
+</figure>
+<div class="box tip"><div class="t">If a camera sends no pictures</div>Each camera has its own network port on the PC. Check the cable and the camera's power, then press <span class="b">Search again</span>. If pictures often arrive broken, ask the person who looks after the PC to switch on “jumbo frames” (MTU 9000) on both camera ports.</div>
+
+<h2 id="s3-5"><span class="n">3.5</span> Brightness and exposure</h2>
+<p>The exposure slider goes from the shortest to the longest time the cameras allow. From 8.3 ms up it moves in whole frames of the light, which draws its picture 120 times per second: 8, 17, 25, 33 … ms. The number of frames is shown under the slider. Scans and calibration need at least one frame (8.3 ms); shorter times are only for looking at the live pictures. The Brightness of the light goes from 0 to 249. Both make the photos brighter or darker.</p>
+<ol class="steps">
+  <li>Set the aperture of both lenses to 5.6 (3.3).</li>
+  <li>Put the board in place (for scanning: the object).</li>
+  <li>Press <span class="b">Find the best exposure</span>. The program shows white and finds the longest exposure at which nothing is too bright.</li>
+  <li>Read the message at the bottom:
+    <ul>
+      <li><span class="m">Exposure set to 25 ms.</span> Done.</li>
+      <li><span class="m">Too bright even at one frame of the light (8.33 ms) …</span> Halve the <span class="b">Brightness</span>, then press again. If it is already 1, look where the red is. Small red areas where the paper or metal mirrors the light do no harm (see below). If the whole board is red, close the aperture one step, for example from 5.6 to 8.</li>
+      <li><span class="m">The picture is still dark at 1 s. …</span> Double the <span class="b">Brightness</span>, then press again.</li>
+    </ul>
+  </li>
+</ol>
+<p><b>Good:</b> an exposure between 8 and 50 ms, <span class="m">Brightness is good.</span> under each picture, and no large red areas on the board. Red marks parts that are too bright. Below 8 ms the slider warns in orange, and Scan and Take this position refuse: the light draws each picture in 1/120 s and makes its grey stripes by switching within that time, so a shorter photo catches only part of it. On the real light at 0.13 ms, smooth stripes came out as sharp bands, and some pictures were cut in half. Lower the Brightness instead. Small red areas do no harm where a surface mirrors the light: on paper they are in the left part of the lit area for the left camera and in the right part for the right camera, because there the light bounces straight into that camera.</p>
+<div class="box rig"><div class="t">Your rig</div>Your Brightness is saved as 1 now, the lowest step. That was enough with the lenses wide open at f/1.2. At f/5.6 the lenses let in about 20 times less light, so start with Brightness <b>10</b> and let the program find the exposure.</div>
+<p>Find the exposure with the board before the calibration, and again with your object before scanning: a dark object needs more light than the white board. The calibration does not depend on exposure or brightness. You can change them at any time without calibrating again.</p>
+
+<!-- ================= PART 4 ================= -->
+<h1 id="p4"><span class="n">4</span> Calibrate</h1>
+<p class="lead">The calibration measures your rig. You do it once, and again whenever something moves. It takes about 10 minutes: 13 positions of the board, then one calculation.</p>
+
+<h2 id="s4-1"><span class="n">4.1</span> What the calibration finds out</h2>
+<ul>
+  <li><b>The lenses:</b> for each camera and for the light, the focal length, the middle of the picture, and how the lens bends straight lines (distortion).</li>
+  <li><b>The places:</b> where each camera is, compared to the light: distance and angle.</li>
+  <li><b>The scale:</b> from the size of your squares. That is why the square size must be exact. If it is 1% wrong, all your scans are 1% too large or too small.</li>
+</ul>
+<p><b>How it works.</b> The board has 88 corners (11 × 8) at known places. Each camera finds the corners in its photo of the white picture. The light finds them too: from the vertical and the horizontal stripes, the program knows which light pixel shines on each corner. So the light acts like a third camera. With the board in 10 to 13 different positions, only one set of lenses and places fits all photos, and the program calculates it.</p>
+<figure>
+  <img src="img/board.png" alt="">
+  <figcaption>One position, as both cameras see it (demo). The white picture shows the corners. The vertical stripes give the light column of every corner, the horizontal stripes give its light row.</figcaption>
+</figure>
+
+<h2 id="s4-2"><span class="n">4.2</span> Make the board</h2>
+<ol class="steps">
+    <li>Open <code>scan3d/board_5mm_A4.pdf</code> and print it at <b>100 %</b> (“Actual size”), not “Fit to page”. A laser printer and matt paper are best.</li>
+    <li>Measure the line under the board. It must be <b>100 mm</b> long (99.5 to 100.5 mm). If not, the printer has scaled the page: print again with the right setting.</li>
+    <li>Measure <b>10 squares</b> in a row with a caliper, in both directions: about 50 mm. Divide by 10. That is your square size, for example 5.01 mm.</li>
+    <li>Glue the paper flat on a <b>stiff plate</b> of at least 80 × 65 mm: glass (for example from a small photo frame), aluminium or a ceramic tile. Use spray glue or thin double-sided tape over the whole area. No bubbles, no waves.</li>
+    <li>Keep the <b>white border</b> around the squares. The program needs it to find the board.</li>
+    <li>On the <span class="b">Calibrate</span> page, card <span class="m">1 The board</span>: <span class="b">Inner corners</span> 11 × 8, <span class="b">One square</span> = your size. The program remembers both.</li>
+  </ol>
+<figure style="width:62%; margin-left:auto; margin-right:auto">
+    <img src="img/board_page.png" style="border:1px solid #cbd5e1" alt="">
+    <figcaption>The board file: a small board (12 × 9 squares of 5 mm) in the middle of an A4 page, and the 100 mm check line below it.</figcaption>
+  </figure>
+<div class="box warn"><div class="t">Do not use a 12 mm board</div>A board with 12 mm squares is larger than your lit area (Figure 6). Do not laminate the board, because that makes it shiny, and do not bend it. A board that is not flat gives a bad calibration. Keep it in a box.</div>
+<p class="small">Other sizes: <span class="b">Make a board to print ...</span> on the Calibrate page makes a PDF with the numbers in the boxes. A good square size is the height of the light divided by 40.</p>
+
+<h2 id="s4-3"><span class="n">4.3</span> Before you start</h2>
+<ul class="check">
+  <li>The light has been on for about 60 minutes (for the best accuracy).</li>
+  <li>Both cameras are aimed and focused, aperture 5.6, rings locked (Part 3).</li>
+  <li>The exposure was found with the board in place, and there is no red on the board (3.5).</li>
+  <li>Left and right are as you want them. Never press <span class="b">Swap left and right</span> after calibrating.</li>
+  <li>Your square size is entered on the Calibrate page.</li>
+  <li>Nobody will bump the table or the rig in the next 10 minutes.</li>
+</ul>
+
+<h2 id="s4-4"><span class="n">4.4</span> Take the positions</h2>
+<ol class="steps">
+  <li>Open the <span class="b">Calibrate</span> page. Put the board where your objects go: flat, in the middle, facing the light, on a small block about 10 to 15 mm high (for example a matchbox). Both camera pictures must say <span class="m">Board seen</span>.</li>
+  <li>Press <span class="b">Take position 1</span> (or F5) and keep the board completely still. The light shows its 21 calibration pictures, and both cameras photograph each one. This takes about 10 seconds. The first time after a start it takes about 35 seconds, because the program first stores the 21 pictures in the light.</li>
+  <li>Wait for <span class="m">Position taken. Now move the board.</span> The camera pictures say <span class="m">Board found</span>, and the list on the right gets a ✓.</li>
+  <li>Move the board to the next position. The small drawing on the left shows how. Press <span class="b">Take position 2</span>, and so on: 13 positions (4.5).</li>
+</ol>
+<p><b>Blue dots</b> in the camera pictures show where the board corners have been. Fill the whole picture with dots, also near the edges. That teaches the program how the lens bends the picture.</p>
+<figure>
+  <img class="shot" src="shots/k4_positions.png" alt="">
+  <figcaption>After 13 positions (demo). The blue dots fill the pictures. Every position in the list has a ✓. The card on the left says <span class="m">That is enough. Press Calculate, or take more positions as you like.</span></figcaption>
+</figure>
+<div class="box tip"><div class="t">Tips</div>
+  <ul>
+    <li>Tick <span class="b">Automatically when the board stands still</span>. Then the program takes a position by itself when the board stands still for 1.5 seconds in a new place, and beeps. Good when you work alone.</li>
+    <li>Hold the board at its edge; fingers must not cover squares. Resting it on modelling clay is steadier than holding it.</li>
+    <li>Tilt it about 20 to 25°, never more than 40°.</li>
+    <li>The board must stay fully inside the lit area and inside both camera pictures.</li>
+  </ul>
+</div>
+
+<div class="keep">
+<h2 id="s4-5"><span class="n">4.5</span> The 13 positions</h2>
+<p>The drawings are the same as the small drawing in the program, seen from the light. The dashed frame is the first position. “Nearer to the light” means: lift that side, so that the board tilts by about 20 to 25°. In positions 10 and 11 the whole board goes about 12 mm up or down; that is why position 1 stands on a small block. Which side is “top” or “left” does not matter much. What matters is that the board is seen tilted in all directions and in all parts of the lit area.</p>
+<div class="pos">
+  <div><img src="fig/pos01.svg" alt=""><b>1</b>Flat, in the middle, facing the light</div>
+  <div><img src="fig/pos02.svg" alt=""><b>2</b>Left side nearer to the light</div>
+  <div><img src="fig/pos03.svg" alt=""><b>3</b>Right side nearer to the light</div>
+  <div><img src="fig/pos04.svg" alt=""><b>4</b>Top edge nearer to the light</div>
+  <div><img src="fig/pos05.svg" alt=""><b>5</b>Bottom edge nearer to the light</div>
+  <div><img src="fig/pos06.svg" alt=""><b>6</b>In the top left corner, left side nearer</div>
+  <div><img src="fig/pos07.svg" alt=""><b>7</b>In the top right corner, right side nearer</div>
+  <div><img src="fig/pos08.svg" alt=""><b>8</b>In the bottom left corner, left side nearer</div>
+  <div><img src="fig/pos09.svg" alt=""><b>9</b>In the bottom right corner, right side nearer</div>
+  <div><img src="fig/pos10.svg" alt=""><b>10</b>Whole board nearer, and tip the top edge to the light</div>
+  <div><img src="fig/pos11.svg" alt=""><b>11</b>Whole board farther away, and tip the bottom edge to the light</div>
+  <div><img src="fig/pos12.svg" alt=""><b>12</b>Turned like a steering wheel, left side nearer</div>
+  <div><img src="fig/pos13.svg" alt=""><b>13</b>Turned the other way, right side nearer</div>
+</div>
+<p class="small" style="margin-top:6pt">More than 13 positions are fine. At least 5 good positions are needed before <span class="b">Calculate</span> works; 10 or more are better.</p>
+</div>
+
+<h2 id="s4-6"><span class="n">4.6</span> Calculate and check the result</h2>
+<p>Press <span class="b">Calculate</span>. It takes up to a minute. Then the card <span class="m">3 Calculate</span> shows the result. An example from the demo:</p>
+<div class="quote">Calibrated on 15 Dec 2026, 09:49.<br>Lens error in pixels: left 0.12, right 0.12, light 0.12. Below 0.5 is good.<br>Distance from the light: left 160 mm, right 160 mm. Check it with a ruler.</div>
+<table>
+  <tr><th style="width:24%">Result</th><th>How to read it</th></tr>
+  <tr><td class="k">Lens error</td><td>Below 0.3 pixels: very good. 0.3 to 0.5: good. Above 0.5 the program warns <span class="m">Calibration saved, but the lens error of … pixels is high.</span> Then take new positions: was the board flat, still and sharp?</td></tr>
+  <tr><td class="k">Distance from the light</td><td>Measure with a ruler from the middle of the light's lens to the middle of each camera lens. On your rig that is about 85 mm. The program's number should be within about 10 mm of it. If it is far off, check <span class="b">One square</span>.</td></tr>
+  <tr><td class="k">Each position</td><td>The list now shows the error of each position, for example <span class="m">good, error 0.13 px</span>. A position marked <span class="m">large error of 1.2 px, left out</span> was not used: the program left it out by itself.</td></tr>
+</table>
+<p>The calibration is saved in <code>~/3D-Scans/calibration.npz</code> and loaded at every start. The side bar then shows <span class="m">Calibrate · done 15 Dec</span>. An older calibration goes to the folder <code>old</code>.</p>
+<figure>
+  <img class="shot" src="shots/k6_calibrated.png" alt="">
+  <figcaption>After <span class="b">Calculate</span> (demo). Every position shows its error. The message at the bottom says <span class="m">Calibration finished and saved. You can scan now.</span></figcaption>
+</figure>
+
+<h2 id="s4-7"><span class="n">4.7</span> If it does not work</h2>
+<table>
+  <tr><th style="width:31%">You see</th><th style="width:31%">Why</th><th>What to do</th></tr>
+  <tr><td><span class="m">No checkerboard seen</span> on a live picture, or <span class="m">No checkerboard was found. …</span></td><td>There is no board in the picture, or it is not lit, too dark or too bright, or the number of corners is wrong.</td><td>Put the printed board where the object goes, inside the lit area. <span class="b">Inner corners</span> must be 11 × 8. Find the exposure (3.5).</td></tr>
+  <tr><td><span class="m">Board seen, but too bright</span></td><td>The white squares are too bright.</td><td><span class="b">Find the best exposure</span>, or lower the Brightness.</td></tr>
+  <tr><td><span class="m">the projector lights too few corners</span></td><td>Part of the board is outside the lit area.</td><td>Move it more to the middle; tilt it less. Use the 5 mm board.</td></tr>
+  <tr><td><span class="m">wrong stripes. Is the calibration set in the projector?</span></td><td>The light showed other pictures.</td><td>The program stores its pictures again and tries once more by itself. If it stays, switch the light off and on.</td></tr>
+  <tr><td><span class="m">need at least 5 usable board positions …</span></td><td>Too few good positions.</td><td>Take more positions.</td></tr>
+  <tr><td><span class="m">no board position is usable in both cameras …</span></td><td>Each camera saw the board, but never both at the same time.</td><td>Put the board where both cameras see all of it.</td></tr>
+  <tr><td><span class="m">the positions do not fit together (error … pixels) …</span></td><td>Most often the board is not flat: it bends when it is propped up. Or something moved between the positions, or another board was used.</td><td>Glue the paper over its whole area on glass or a tile (4.2), prop the board on blocks, tighten everything. <span class="b">Remove all</span>, then take new positions.</td></tr>
+  <tr><td>Lens error above 0.5</td><td>The board is not flat, it moved during the photos, or it was not sharp.</td><td>Glue the board flatter, hold it still, check the focus. Then take new positions.</td></tr>
+  <tr><td>Distance from the light is wrong</td><td>The square size is wrong.</td><td>Measure 10 squares again, enter the size, press <span class="b">Calculate</span> again. No new positions are needed.</td></tr>
+</table>
+<p><span class="b">remove</span> next to a position, and <span class="b">Remove all</span>, move the photos to the folder <code>old</code>. Nothing is deleted.</p>
+<div class="box rig"><div class="t">Your first try on 14 December</div>The photos showed only the metal ring on the black table (Figure 1). There was no printed board, so the program could not find one. The light and the cameras worked correctly.</div>
+
+<h2 id="s4-8"><span class="n">4.8</span> When to calibrate again</h2>
+<ul>
+  <li>after a camera or the light moved, even a little</li>
+  <li>after anybody touched a lens (focus or aperture)</li>
+  <li>after changing a camera or a lens, or swapping left and right</li>
+  <li>when a scan says <span class="m">The check value is … That is too high.</span> (5.3)</li>
+  <li>to be safe, every few weeks</li>
+</ul>
+<p>You do <b>not</b> need to calibrate again after changing the exposure or the brightness, after restarting the PC, or after switching the light off and on.</p>
+
+<!-- ================= PART 5 ================= -->
+<h1 id="p5"><span class="n">5</span> Scan</h1>
+<p class="lead">With a calibrated rig, a scan is quick: put the object in, press Scan, read the result, save it.</p>
+
+<h2 id="s5-1"><span class="n">5.1</span> Prepare the object</h2>
+<ul>
+  <li>Put the object in the middle of the lit area. It must fit into 120 × 70 mm. <span class="b">Show the cross</span> on the Cameras page shows the middle.</li>
+  <li>Shiny metal (like your ring), glass, and black objects give holes. Spray them with a thin, matt white layer: scanning spray, or the developer spray used for crack testing. Keep it thin, because it adds a layer of about 0.01 mm.</li>
+  <li>Under the object: matt paper or a matt plate. A shiny table throws the light into the cameras.</li>
+  <li>The object must not move during the scan. Hold small parts with modelling clay.</li>
+  <li>If the object is much darker or brighter than the board, press <span class="b">Find the best exposure</span> with the object in place.</li>
+</ul>
+
+<h2 id="s5-2"><span class="n">5.2</span> Press Scan</h2>
+<ol class="steps">
+  <li>Open the <span class="b">Scan</span> page and press <span class="b">Scan</span> (or F5). Leave <span class="b">Fast scan, with trigger wire</span> off.</li>
+  <li>The light shows 18 pictures: white, black and 16 stripe pictures. Both cameras photograph each one. This takes about 7 seconds. Do not touch the table.</li>
+  <li>The first scan after a start, or after calibrating, first stores the 18 pictures in the light: about 20 seconds more.</li>
+  <li>Then the program calculates for about 10 seconds: <span class="m">Calculating the 3D points</span>, then <span class="m">Joining the points to a surface</span>. The result appears on the right.</li>
+</ol>
+<p>The small live pictures show what the cameras see, with a note if something is wrong: <span class="m">Too bright</span>, <span class="m">Dark</span> or <span class="m">Light is off</span>.</p>
+<figure style="width:88%; margin-left:auto; margin-right:auto">
+  <img class="shot" src="shots/s2_result.png" alt="">
+  <figcaption>A finished scan (demo). Left: the size, the number of points and the check value; the name box and the save buttons; earlier scans, with Delete. Right: the surface in 3D, coloured by height, with scales in mm.</figcaption>
+</figure>
+
+<h2 id="s5-3"><span class="n">5.3</span> Read the result</h2>
+<table>
+  <tr><th style="width:22%">Result</th><th>Meaning</th></tr>
+  <tr><td class="k">Size</td><td>Length × width × height of the largest object on the table, for example <span class="m">149 × 92 × 24.0 mm</span>. Length and width come from the outline and are good to about 1 mm. The height is that of the highest spot of the object that is at least 1.5 mm wide, so single wrong points do not count.</td></tr>
+  <tr><td class="k">Points</td><td>How many 3D points were measured.</td></tr>
+  <tr><td class="k">Check value</td><td>Each camera measures the surface together with the light, and both cameras measure it again together. The check value is the typical difference between the two results, in mm. Small is good.</td></tr>
+</table>
+<p>The first scan after a calibration sets the normal check value. If a later scan has more than 3 times this value (and more than 0.05 mm), or more than about 0.13 mm on your rig, the program warns: <span class="m">The check value is … That is too high. … Something has moved, or the picture is dark. If it stays high, calibrate again.</span> Then first look at the exposure. If that is fine, calibrate again.</p>
+<p>If you see <span class="m">No flat table was found, so heights count from the farthest point.</span>, too little of the table is visible around the object.</p>
+<h3>The 3D view</h3>
+<ul>
+  <li><span class="b">Tilted</span> <span class="b">Top</span> <span class="b">Front</span> <span class="b">Side</span> turn the view. <span class="b">Height</span> <span class="b">Photo</span> <span class="b">Plain</span> choose the colours. <span class="b">Show table</span> shows or hides the table, <span class="b">Show scales</span> the scales.</li>
+  <li><b>Scales</b>, in mm, along three edges of a box around the whole scan. Length and width start at 0 at the edge of the scan, the height at 0 on the table. The box reaches up to the highest thing in the scan, which can be higher than the largest object. Lines on the back walls of the box help you read the numbers.</li>
+  <li>The view has no perspective: far things look as large as near ones. So in <span class="b">Top</span>, <span class="b">Front</span> and <span class="b">Side</span> you can read every point against the scales. <span class="b">Front</span> and <span class="b">Side</span> look exactly from the side, like a drawing: flat surfaces become lines, and you read their height on the scale at the left (picture below).</li>
+  <li>Zoom in with the wheel and the numbers get finer, down to 0.1 mm. The scales stay at the edge of the view.</li>
+  <li><span class="b">Measure</span>: click two points on the object to see their distance and their height difference.</li>
+  <li>Mouse: the left button turns, the right button moves, the wheel zooms, a double click brings back the first view.</li>
+</ul>
+<figure style="width:80%; margin-left:auto; margin-right:auto">
+  <img class="shot" src="shots/s4_front_crop.png" alt="">
+  <figcaption>The same scan with <span class="b">Front</span>: the object exactly from the side. Read the height of every part on the scale at the left, and its place on the scale below.</figcaption>
+</figure>
+
+<h2 id="s5-4"><span class="n">5.4</span> Save and find your files</h2>
+<ul>
+  <li><span class="b">Give it a name</span>: type a name in this box. The folder of the scan gets this name.</li>
+  <li><span class="b">Save surface (.stl)</span>: a surface for CAD and 3D printing. Without the tick at <span class="b">Show table</span>, the table is left out.</li>
+  <li><span class="b">Save points (.ply)</span>: all measured points, for example for CloudCompare or MeshLab.</li>
+  <li>Everything is also kept by itself in <code>~/3D-Scans/scans/</code>, one folder per scan (A.2). The list <span class="m">Earlier scans</span> opens an old scan again. <span class="b">Open the scans folder</span> (bottom left) opens the folder.</li>
+  <li><b>Delete scans</b>: click a scan in <span class="m">Earlier scans</span> (for several, hold Ctrl or Shift while you click). Then click <span class="b">Delete</span> above the list, press the Delete key, or right-click. The program asks first. Deleted scans go to the folder <code>~/3D-Scans/old/</code>, so nothing is lost. To free disk space, empty that folder yourself.</li>
+</ul>
+
+<h2 id="s5-5"><span class="n">5.5</span> If the scan is not good</h2>
+<figure style="width:80%; margin-left:auto; margin-right:auto">
+  <img src="img/faults.png" alt="">
+  <figcaption>Typical faults (simulated). Too bright gives holes. Too dark gives noise. Changing brightness or a moving object gives waves. A lost photo ruins the scan.</figcaption>
+</figure>
+<table>
+  <tr><th style="width:31%">You see</th><th style="width:31%">Why</th><th>What to do</th></tr>
+  <tr><td>Holes on shiny parts</td><td>The light is thrown away from the cameras, or straight into one.</td><td>Matt spray. A shorter exposure.</td></tr>
+  <tr><td><span class="m">Scan finished, but 12% of the picture is too bright …</span></td><td>Too much light.</td><td><span class="b">Find the best exposure</span>.</td></tr>
+  <tr><td>A grainy, noisy surface</td><td>The photos are too dark.</td><td><span class="b">Find the best exposure</span>; more Brightness.</td></tr>
+  <tr><td><span class="m">no readable stripes …</span></td><td>Too dark, too bright, or not sharp.</td><td>Exposure (3.5); check the focus (3.4).</td></tr>
+  <tr><td>Waves or steps across the surface</td><td>The object or the rig moved, or the room light changed during the scan.</td><td>Hold the object still; do not touch the table; steady room light.</td></tr>
+  <tr><td>Holes next to tall parts; steep sides missing</td><td>Shadows: the light or a camera cannot see there. The light shines straight down, so steep sides get almost no stripes.</td><td>Normal. Tilt or turn the object, scan again and combine the scans (5.6).</td></tr>
+  <tr><td>Check value too high</td><td>Something moved since the calibration, or the photos are dark.</td><td>Check the exposure; if it stays, calibrate again.</td></tr>
+  <tr><td><span class="m">the second picture is not black …</span></td><td>The light showed other pictures.</td><td>The program stores its pictures again and scans once more by itself. If it stays, switch the light off and on.</td></tr>
+</table>
+
+<h2 id="s5-6"><span class="n">5.6</span> Combine scans: all sides of an object</h2>
+<p>One scan sees the object only from above. Steep sides and the bottom stay empty: the light shines straight down, so steep sides get almost no stripes, and the cameras see them only at a flat angle. To get all sides, scan the object in several positions. Then the program fits the scans onto each other and joins them into one closed surface.</p>
+<figure>
+  <img src="fig/combine.svg" alt="">
+  <figcaption>Scan the object flat, then tilted to each side, then upside down. Each scan shows new surfaces, and also surfaces that another scan shows: that overlap is what the program fits.</figcaption>
+</figure>
+<h3>Place the object</h3>
+<ol class="steps">
+  <li>Scan 1: the object flat, as usual.</li>
+  <li>Tilt the object by 30 to 45°: rest one end on a small block or a lump of modelling clay. Scan again.</li>
+  <li>Turn the object by 90° on the table, tilt it again, and scan. Do this until each side has faced up once: usually 4 tilted scans.</li>
+  <li>For the bottom, lay the object upside down on small lumps of clay and scan once more.</li>
+</ol>
+<ul>
+  <li>Each scan must overlap with the others: about a third of it should show surfaces that another scan also shows. Do not tilt or turn by more than about 45° from one scan to the next.</li>
+  <li>Move only the object. The light and the cameras must not move, so that the calibration stays right.</li>
+  <li>Keep the object inside the lit area, 120 × 70 mm, and find the exposure again if it looks dark (3.5).</li>
+  <li>Clay and blocks that touch the object are scanned with it and can stay in the result. Keep them small, and put them under parts you do not need.</li>
+  <li>Round or symmetric objects, for example a nut or a disc, look the same after a half turn, so the program can fit a scan the wrong way round. Stick a small lump of clay on the object as a mark, where every scan can see it.</li>
+</ul>
+<div class="keep">
+<h3>Combine in the program</h3>
+<ol class="steps">
+  <li>In <span class="m">Earlier scans</span>, click the first scan of the object. Hold Ctrl and click the others.</li>
+  <li>Click <span class="b">Combine</span> above the list, or right-click and choose <span class="b">Combine</span>.</li>
+  <li>The program fits every scan onto the others, then builds one surface: <span class="m">Fitting scan 2 of 4 onto the others</span> … <span class="m">Building one surface from all scans</span>. This takes from a few seconds to about a minute.</li>
+  <li>The result opens as a new scan. Its name is that of the first scan with <span class="m">combined</span> at the end. It lies where the object lay in the first scan.</li>
+</ol>
+</div>
+<table>
+  <tr><th style="width:22%">Result</th><th>Meaning</th></tr>
+  <tr><td class="k">Size</td><td>Length × width × height of the whole combined object.</td></tr>
+  <tr><td class="k">Fit</td><td><span class="m">Combined from 4 scans, which fit each other within 0.039 mm.</span> The typical distance between two scans where they overlap. Small is good: below about 0.05 mm is very good. A scan that is more than 0.15 mm off is left out.</td></tr>
+  <tr><td class="k">Show table</td><td>Off and greyed: a combined scan has no table.</td></tr>
+  <tr><td class="k">Save surface (.stl)</td><td>Saves the whole closed surface, for CAD and 3D printing. <span class="b">Save points (.ply)</span> saves the points of all scans together.</td></tr>
+</table>
+<figure style="width:88%; margin-left:auto; margin-right:auto">
+  <img class="shot" src="shots/s5_combined.png" alt="">
+  <figcaption>Three scans of the demo part, combined (demo). The surface is closed and has no table. Under the size the program says from how many scans it was made and how well they fit.</figcaption>
+</figure>
+<table>
+  <tr><th style="width:45%">Message</th><th>What to do</th></tr>
+  <tr><td><span class="m">Combined 3 of 4 scans. This scan did not fit and was left out: …</span></td><td>That scan overlaps too little with the others. Scan that position again with less tilt or turn, then combine all scans again.</td></tr>
+  <tr><td><span class="m">the scans do not fit together. They need to overlap …</span></td><td>No two scans fit. Tilt or turn the object less between two scans.</td></tr>
+  <tr><td><span class="m">the scan … has no object on the table</span></td><td>That scan shows almost nothing above the table. Leave it out.</td></tr>
+</table>
+<div class="box tip"><div class="t">Try it in the demo</div>Start the program with <code>./start.sh --demo</code>. On the Scan page, the link <span class="b">Turn the demo part</span> turns the part by 45° on the table. Scan, turn, scan again, then choose the scans with Ctrl and press <span class="b">Combine</span>.</div>
+
+<h2 id="s5-7"><span class="n">5.7</span> Fast scan (optional)</h2>
+<p>With <span class="b">Fast scan, with trigger wire</span>, the light changes its pictures by itself and sends a 5 V pulse to the cameras for each one. The photos then take less than a second instead of about 7 seconds. This needs a wire from the trigger output of the light (J5) to the trigger input of each camera. You do not need it, and it has not been tested on your light yet. The normal scan needs no wire.</p>
+
+<!-- ================= APPENDIX ================= -->
+<h1 id="pa"><span class="n">A</span> Appendix</h1>
+
+<h2 id="sa-1"><span class="n">A.1</span> The pictures in the light</h2>
+<p><b>Built into the light</b> (they cannot be changed): 0x18 Cross, 0x17 Small cross, 0x1A 3-line cross, 0x1C Checkerboard, 0x19 Dots, 0x1B Black, and 0x30 “White”. On your light, 0x30 shows stripes.</p>
+<h3>Scan set: 18 pictures, slots 0 to 17</h3>
+<div class="cards c6">
+  <div><img src="cards/scan00.png" alt="">0 white</div><div><img src="cards/scan01.png" alt="">1 black</div>
+  <div><img src="cards/scan02.png" alt="">2 · 1 wave, step 1</div><div><img src="cards/scan03.png" alt="">3 · 1 wave, step 2</div>
+  <div><img src="cards/scan04.png" alt="">4 · 1 wave, step 3</div><div><img src="cards/scan05.png" alt="">5 · 1 wave, step 4</div>
+  <div><img src="cards/scan06.png" alt="">6 · 8 waves, step 1</div><div><img src="cards/scan07.png" alt="">7 · 8 waves, step 2</div>
+  <div><img src="cards/scan08.png" alt="">8 · 8 waves, step 3</div><div><img src="cards/scan09.png" alt="">9 · 8 waves, step 4</div>
+  <div><img src="cards/scan10.png" alt="">10 · 64 waves, 1</div><div><img src="cards/scan11.png" alt="">11 · 64 waves, 2</div>
+  <div><img src="cards/scan12.png" alt="">12 · 64 waves, 3</div><div><img src="cards/scan13.png" alt="">13 · 64 waves, 4</div>
+  <div><img src="cards/scan14.png" alt="">14 · 64 waves, 5</div><div><img src="cards/scan15.png" alt="">15 · 64 waves, 6</div>
+  <div><img src="cards/scan16.png" alt="">16 · 64 waves, 7</div><div><img src="cards/scan17.png" alt="">17 · 64 waves, 8</div>
+</div>
+<h3>Calibration set: 21 pictures, slots 0 to 20</h3>
+<div class="cards c7">
+  <div><img src="cards/cal00.png" alt="">0 white</div>
+  <div><img src="cards/cal01.png" alt="">1 · 1 wave</div><div><img src="cards/cal02.png" alt="">2 · 1 wave</div><div><img src="cards/cal03.png" alt="">3 · 1 wave</div>
+  <div><img src="cards/cal04.png" alt="">4 · 8 waves</div><div><img src="cards/cal05.png" alt="">5 · 8 waves</div><div><img src="cards/cal06.png" alt="">6 · 8 waves</div>
+  <div><img src="cards/cal07.png" alt="">7 · 64 waves</div><div><img src="cards/cal08.png" alt="">8 · 64 waves</div><div><img src="cards/cal09.png" alt="">9 · 64 waves</div><div><img src="cards/cal10.png" alt="">10 · 64 waves</div>
+  <div><img src="cards/cal11.png" alt="">11 · 1 row wave</div><div><img src="cards/cal12.png" alt="">12 · 1 row wave</div><div><img src="cards/cal13.png" alt="">13 · 1 row wave</div>
+  <div><img src="cards/cal14.png" alt="">14 · 6 row waves</div><div><img src="cards/cal15.png" alt="">15 · 6 row waves</div><div><img src="cards/cal16.png" alt="">16 · 6 row waves</div>
+  <div><img src="cards/cal17.png" alt="">17 · 36 row waves</div><div><img src="cards/cal18.png" alt="">18 · 36 row waves</div><div><img src="cards/cal19.png" alt="">19 · 36 row waves</div><div><img src="cards/cal20.png" alt="">20 · 36 row waves</div>
+</div>
+<p class="small">Each wave is shown 3, 4 or 8 times, moved by a part of a wave each time (1.1). The fine waves are too fine to see in these small pictures.</p>
+
+<h2 id="sa-2"><span class="n">A.2</span> Files and folders</h2>
+<table>
+  <tr><th style="width:42%">File or folder</th><th>What is in it</th></tr>
+  <tr><td><code>~/3D-Scans/settings.ini</code></td><td>The settings of the program: port, cameras, exposure, brightness, board.</td></tr>
+  <tr><td><code>~/3D-Scans/light_memory.json</code></td><td>Which picture the program stored in which slot.</td></tr>
+  <tr><td><code>~/3D-Scans/calibration/pose01</code> …</td><td>One folder per position: <code>left</code> and <code>right</code> with 21 photos each, and <code>board.json</code>.</td></tr>
+  <tr><td><code>~/3D-Scans/calibration.npz</code></td><td>The result of the calibration.</td></tr>
+  <tr><td><code>~/3D-Scans/scans/</code><br><code>2026-12-15 10-30-00 name</code></td><td>One folder per scan: <code>left</code> and <code>right</code> with 18 photos each, <code>points.ply</code> (all points), <code>depth.tiff</code> (a height picture), <code>surface.npz</code> (the surface).</td></tr>
+  <tr><td><code>… combined</code></td><td>A combined scan (5.6): <code>surface.npz</code>, <code>points.ply</code> with the points of all its scans, and <code>combined.txt</code>, which tells how well each scan fit.</td></tr>
+  <tr><td><code>~/3D-Scans/old/</code></td><td>Removed positions, older calibrations and deleted scans. Nothing is ever really deleted.</td></tr>
+  <tr><td><code>scan3d/board_5mm_A4.pdf</code></td><td>The board for your rig.</td></tr>
+  <tr><td><code>scan3d/start.sh</code></td><td>Starts the program. <code>./start.sh --demo</code> tries it without the light and cameras.</td></tr>
+</table>
+<p class="small">Keys: F5 takes a position on the Calibrate page and starts a scan on the Scan page. Ctrl+1 to Ctrl+4 open the four pages.</p>
+
+<h2 id="sa-3"><span class="n">A.3</span> Daily checklist</h2>
+<div class="box rig" style="padding:10pt 12pt 6pt">
+  <div class="t" style="font-size:11pt">Every day</div>
+  <ol class="steps">
+    <li>Switch on the light and the PC.</li>
+    <li>Start the program: <code>scan3d/start.sh</code>. Light page: green dot. Cameras page: both pictures live.</li>
+    <li>For the best accuracy, wait about 60 minutes before important scans.</li>
+    <li>Put the object in. If it is dark or shiny: matt spray, then <span class="b">Find the best exposure</span>.</li>
+    <li>Press <span class="b">Scan</span>. Look at the check value; if the program warns, check the exposure, then calibrate again.</li>
+    <li>Give the scan a name; save it as .stl or .ply if you need the file elsewhere.</li>
+  </ol>
+  <div class="t" style="font-size:11pt; margin-top:6pt">After anything moved or a lens was touched</div>
+  <p>Calibrate again (Part 4): 13 positions, then <span class="b">Calculate</span>, about 10 minutes.</p>
+</div>
+
+</body>
+</html>

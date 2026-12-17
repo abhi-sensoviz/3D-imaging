@@ -1,0 +1,49 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 700' width='760' height='700'>
+<defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,1 L9,5 L0,9 z' fill='#6b6a66'/></marker></defs>
+<rect x='10.0' y='632.0' width='740.0' height='14' fill='#e7e5df'/>
+<line x1='10.0' y1='632.0' x2='750.0' y2='632.0' stroke='#1d1d1b' stroke-width='2'/>
+<text x='746.0' y='664.0' font-size='13' text-anchor='end' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>table</text>
+<polygon points='366.0,232.0 394.0,232.0 500.0,632.0 260.0,632.0' fill='#fde68a' fill-opacity='0.75'/>
+<line x1='220.0' y1='232.0' x2='215.2' y2='632.0' stroke='#2563eb' stroke-width='1.2' stroke-dasharray='5 4' opacity='0.8'/>
+<line x1='220.0' y1='232.0' x2='610.2' y2='632.0' stroke='#2563eb' stroke-width='1.2' stroke-dasharray='5 4' opacity='0.8'/>
+<line x1='220.0' y1='232.0' x2='380.0' y2='632.0' stroke='#2563eb' stroke-width='1' opacity='0.45'/>
+<line x1='220.0' y1='232.0' x2='220.0' y2='332.0' stroke='#6b6a66' stroke-width='1' stroke-dasharray='3 3'/>
+<path d='M220.0,318.0 A86,86 0 0 0 251.9,311.8' fill='none' stroke='#1d1d1b' stroke-width='1.6'/>
+<text x='241.2' y='345.6' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='5' stroke-linejoin='round'>20–25°</text>
+<g transform='translate(220.0,232.0) rotate(-21.80)'><rect x='-13' y='-22' width='26' height='22' rx='3' fill='#3f4652'/><rect x='-29' y='-80' width='58' height='58' rx='5' fill='#5b6470'/><rect x='-11' y='-2' width='22' height='3' fill='#1f2937'/></g>
+<text x='112.0' y='148.0' font-size='14' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Left camera</text>
+<text x='112.0' y='165.0' font-size='12' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>6 mm lens</text>
+<text x='112.0' y='180.0' font-size='12' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>aperture 5.6</text>
+<line x1='540.0' y1='232.0' x2='149.8' y2='632.0' stroke='#2563eb' stroke-width='1.2' stroke-dasharray='5 4' opacity='0.8'/>
+<line x1='540.0' y1='232.0' x2='544.8' y2='632.0' stroke='#2563eb' stroke-width='1.2' stroke-dasharray='5 4' opacity='0.8'/>
+<line x1='540.0' y1='232.0' x2='380.0' y2='632.0' stroke='#2563eb' stroke-width='1' opacity='0.45'/>
+<line x1='540.0' y1='232.0' x2='540.0' y2='332.0' stroke='#6b6a66' stroke-width='1' stroke-dasharray='3 3'/>
+<path d='M540.0,318.0 A86,86 0 0 1 508.1,311.8' fill='none' stroke='#1d1d1b' stroke-width='1.6'/>
+<text x='518.8' y='345.6' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='5' stroke-linejoin='round'>20–25°</text>
+<g transform='translate(540.0,232.0) rotate(21.80)'><rect x='-13' y='-22' width='26' height='22' rx='3' fill='#3f4652'/><rect x='-29' y='-80' width='58' height='58' rx='5' fill='#5b6470'/><rect x='-11' y='-2' width='22' height='3' fill='#1f2937'/></g>
+<text x='648.0' y='148.0' font-size='14' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Right camera</text>
+<text x='648.0' y='165.0' font-size='12' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>6 mm lens</text>
+<text x='648.0' y='180.0' font-size='12' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>aperture 5.6</text>
+<rect x='144.0' y='88.0' width='472.0' height='12' rx='3' fill='#9ca3af'/>
+<rect x='304.0' y='116.0' width='152.0' height='96.0' rx='8' fill='#2b303a'/>
+<rect x='352.0' y='212.0' width='56.0' height='20.0' rx='3' fill='#111827'/>
+<text x='380.0' y='172.0' font-size='15' text-anchor='middle' fill='#ffffff' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Light</text>
+<text x='380.0' y='190.0' font-size='11' text-anchor='middle' fill='#cbd5e1' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>XX3D-013</text>
+<line x1='80.0' y1='232.0' x2='312.0' y2='232.0' stroke='#6b6a66' stroke-width='1' stroke-dasharray='3 3'/>
+<line x1='60.0' y1='232.0' x2='60.0' y2='632.0' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='50.0' y='432.0' font-size='14' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' transform='rotate(-90 50.0 432.0)'>200 mm</text>
+<text x='77.0' y='436.0' font-size='12' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif' transform='rotate(-90 77.0 436.0)'>light to table</text>
+<line x1='220.0' y1='32.0' x2='220.0' y2='72.0' stroke='#6b6a66' stroke-width='1' stroke-dasharray='3 3'/>
+<line x1='380.0' y1='40.0' x2='220.0' y2='40.0' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='300.0' y='32.0' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>75–85 mm</text>
+<line x1='540.0' y1='32.0' x2='540.0' y2='72.0' stroke='#6b6a66' stroke-width='1' stroke-dasharray='3 3'/>
+<line x1='380.0' y1='40.0' x2='540.0' y2='40.0' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='460.0' y='32.0' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>75–85 mm</text>
+<line x1='380.0' y1='32.0' x2='380.0' y2='84.0' stroke='#6b6a66' stroke-width='1' stroke-dasharray='3 3'/>
+<line x1='260.0' y1='662.0' x2='500.0' y2='662.0' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='380.0' y='684.0' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>lit area 120 mm wide (and 70 mm deep)</text>
+<rect x='352.0' y='623.0' width='56.0' height='9' rx='4' fill='#9aa3ad' stroke='#1d1d1b' stroke-width='1'/>
+<text x='440.0' y='618.0' font-size='12' text-anchor='start' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>object</text>
+<text x='680.0' y='562.0' font-size='12' text-anchor='middle' fill='#2563eb' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>camera view</text>
+<text x='680.0' y='577.0' font-size='11' text-anchor='middle' fill='#2563eb' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>(about 176 mm wide)</text>
+</svg>
