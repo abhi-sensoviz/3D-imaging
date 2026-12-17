@@ -22,6 +22,8 @@ NEAR = 0.5             # mm: points of two scans closer than this lie on the sam
 MIN_OVERLAP = 0.1      # a scan fits if at least this share of its points lies on the scans fitted before ...
 MAX_GAP = 0.15         # ... and those points lie at most this far from them (mm, root mean square)
 IN_FRONT = 1.0         # mm: a point this far in front of what a scan measured lies in space that scan saw empty
+BESIDE = 0.5           # mm: and this far beside its edges. A side face seen steeply in one scan may come out a
+                       # little outside the outline another scan saw from above; that is not empty space.
 MAX_EMPTY = 0.2        # a fit is wrong if more than this share of a scan's points lies in space another saw empty
 
 
@@ -95,8 +97,9 @@ class Seen:
         near = np.full(width * rows, np.inf)
         np.minimum.at(near, v * width + u, down)
         near[np.isinf(near)] = 0
-        # the nearest of every 3 x 3 pixels, so that the edges of the object claim no empty space
-        self.near = cv2.erode(near.reshape(rows, width).astype(np.float32), np.ones((3, 3), np.uint8))
+        # the nearest within BESIDE, so that the edges of the object claim no empty space
+        edge = 2 * int(round(BESIDE / step)) + 1
+        self.near = cv2.erode(near.reshape(rows, width).astype(np.float32), np.ones((edge, edge), np.uint8))
 
     def project(self, points):
         down = self.height - points[:, 2]

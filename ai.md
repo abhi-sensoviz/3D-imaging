@@ -2,6 +2,16 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-17: Guided scans: one side face of a comb part missing
+
+**Report:** "other side is not coming in scan?" (comb part with four curved ribs, 39 × 19 × 14.6 mm, Top and sides, 14:55–15:06, steps 3 and 4 retaken).
+
+- Both side faces were measured: step 3 (15:06:04, near side raised) shows the far face, step 4 (15:06:39, far side raised) the near face. The two faces look the same (a plate with three slots).
+- **Cause:** step 4 was fitted turned 179°, so its face lay on step 3's face (14 % new instead of 47 %). The right fit (turn 358.6°, tilt 35.6°, gap 0.093 mm) was found and passed every test, but had 7 % in empty space against 2 % for the half-turned one, so `best_fit` left it out before the planned-turn rule (only fits within 3 points of the least empty space are compared).
+- The 7 % came from step 2 (flat, turned): in the right pose the near face of step 4 lies 0.3–0.8 mm outside the outline that step 2 saw from above (y 3.2–3.7 mm, the outline at 4.0 mm), where step 2 saw the table. `Seen` allowed only one pixel (0.25 mm) beside the edges of what a scan measured (along the ray it allows 1 mm, `IN_FRONT`).
+- **Fix:** `BESIDE = 0.5` mm in combine.py: `Seen` takes the nearest point within 0.5 mm (erode 5 × 5 instead of 3 × 3). The right fit then has 0 % in empty space and the planned turn wins: step 4 adds 47 %, the raised side is opposite to step 3's, both faces are in the combined scan. With 0.75 or 1 mm it is the same; 0.5 mm is the smallest that does it.
+- **Tests:** all real guided sessions of 16–17 Dec give the same fits as before (bar a and b, grid c, bracket d, session 12:48–12:53); the comb's earlier tries (14:59:04, 15:01:13) also fit right (35 % and 54 % new); the board 18:03:47 as a wrong step 3 is still refused (43 %, was 46 %); normal Combine of the board pair 0.041 mm, 98 %, and of the bracket scans 13:53–13:55 62.3 mm long, 0 % in empty space (both as before).
+
 ## 2026-12-17: Guided scans: retake one step
 
 **Request:** "add option to retake one step in guided scan".
