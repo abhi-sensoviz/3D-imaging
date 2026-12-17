@@ -165,6 +165,17 @@ class Memory:
             json.dump({"slots": [s and (s.name, s.card[0], s.card[1].hex()) for s in self.slots]}, f)
 
 
+def retaking(guide):
+    """Whether the step to scan now of guided scans was done before and is taken again. Its scan from before is
+    used until a new one fits."""
+    return guide.at < len(guide.steps) and isinstance(guide.done[guide.at], SimpleNamespace)
+
+
+def next_step(guide):
+    """The first step of guided scans that is neither done nor skipped (len(steps) if there is none)."""
+    return next((k for k, done in enumerate(guide.done) if done is None), len(guide.steps))
+
+
 class Rig(QObject):
     changed = Signal()                                 # the state below is different now
     message = Signal(str, str)                         # kind ("info", "good", "warning", "error") and text
@@ -1039,7 +1050,8 @@ class Rig(QObject):
             return
         stamp = datetime.datetime.now().strftime("%Y-%m-%d %H-%M-%S")
         folder = os.path.join(self.folder, "scans", f"{stamp} guided {guide.at + 1}" if guide else stamp)
-        self.begin(f"Scanning step {guide.at + 1} of {len(guide.steps)}" if guide else "Scanning")
+        self.begin(f"Scanning step {guide.at + 1} of {len(guide.steps)}{' again' if retaking(guide) else ''}" if guide
+                   else "Scanning")
 
         def job():
             try:
@@ -1080,12 +1092,38 @@ class Rig(QObject):
         self.changed.emit()
 
     def skip_step(self):
+        """Go on without a scan for this step. For a step taken again: go on with its scan from before."""
         guide = self.guide
         if guide and guide.at < len(guide.steps) and not self.busy:
-            guide.done[guide.at] = "skipped"
-            guide.at += 1
+            number, kept = guide.at + 1, retaking(guide)
+            if guide.done[guide.at] is None:
+                guide.done[guide.at] = "skipped"
+            guide.at = next_step(guide)
             self.place_demo_part()
+            self.say_step(f"Step {number}: {'the scan before is kept' if kept else 'skipped'}. ")
             self.changed.emit()
+
+    def retake_step(self, k):
+        """Scan step k (from 0) again, one that was done or skipped. A done step keeps its scan until a new one fits."""
+        guide = self.guide
+        if guide and not self.busy and 0 <= k < len(guide.steps) and guide.done[k] is not None:
+            guide.at = k
+            self.place_demo_part()
+            self.say_step()
+            self.changed.emit()
+
+    def say_step(self, before=""):
+        """After a link on the guide card: say what to do now, so that the message of the last scan does not point
+        to another step."""
+        guide = self.guide
+        if guide.at >= len(guide.steps):
+            combined = f" The combined scan is {short_name(guide.combined)}." if guide.combined else ""
+            self.message.emit("info", f"{before}All steps are done.{combined}")
+        elif retaking(guide):
+            self.message.emit("info", f"{before}Step {guide.at + 1} again: {guide.steps[guide.at][2]} Until a new scan "
+                                      f"fits, the scan before is used.")
+        else:
+            self.message.emit("info", f"{before}Next, step {guide.at + 1}: {guide.steps[guide.at][2]}")
 
     def stop_guide(self):
         if not self.busy:
@@ -1116,9 +1154,10 @@ class Rig(QObject):
             return SimpleNamespace(piece=None, problem=str(problem), combined=None)
         kind, degrees, _ = guide.steps[guide.at]
         piece.plan = combine.plan(kind, degrees, guide.base)
-        pieces = guide.pieces + [piece]
+        old = guide.done[guide.at].piece if retaking(guide) else None   # a step taken again: not its scan before
+        pieces = [p for p in guide.pieces if p is not old] + [piece]
         if len(pieces) == 1:
-            piece.pose, piece.new = np.eye(4), 1.0
+            piece.pose, piece.new, piece.overlap = np.eye(4), 1.0, 1.0
             return SimpleNamespace(piece=piece, problem="", combined=None, motion=(0.0, 0.0))
         try:
             size = combine.fit(pieces, self.step_done)
@@ -1140,29 +1179,34 @@ class Rig(QObject):
         """In the thread of the window: take the step as done if its scan fitted. Returns the message and the scan to
         show."""
         number, total = guide.at + 1, len(guide.steps)
+        again = retaking(guide)
+        old = guide.done[guide.at].piece if again else None
         if step.piece is None or step.piece.pose is None:
             why = step.problem if step.piece is None else f"it does not fit onto the scans before: {step.why}"
+            keep = (" The scan of this step from before is still used: press Keep the scan before to go on with it."
+                    if again else "")
             return ("warning", f"Step {number}: {why}. Place the part again, nearer to the position before, and press "
-                               "Scan again for this step. This scan is kept in Earlier scans."), result
-        first = not guide.pieces                       # usually step 1, but that may have been skipped
+                               f"Scan again for this step. This scan is kept in Earlier scans.{keep}"), result
+        others = [p for p in guide.pieces if p is not old]
+        first = not others                             # usually step 1, but that may have been skipped
         if first:
             kind, degrees, _ = guide.steps[guide.at]
             guide.standing, guide.base = bool(result.table), float(degrees) if kind == "flat" else 0.0
-        guide.pieces.append(step.piece)
+        guide.pieces = others + [step.piece]           # the other scans keep their places, also if step 1 was retaken
         turn, tilt = step.motion
         guide.done[guide.at] = SimpleNamespace(folder=result.folder, new=step.piece.new, turn=turn, tilt=tilt,
-                                               gap=step.piece.gap, first=first)
+                                               gap=step.piece.gap, first=first, piece=step.piece)
         guide.combined = step.combined.folder if step.combined else guide.combined
-        guide.at += 1
+        guide.at = next_step(guide)
         self.place_demo_part()
-        kind, degrees, _ = guide.steps[guide.at - 1]
+        kind, degrees, _ = guide.steps[number - 1]
         planned = (degrees - guide.base + 180) % 360 - 180
         hint = (" It was hardly turned: turn it about a quarter turn each time." if kind == "flat" and abs(planned) > 45
                 and abs((turn + 180) % 360 - 180) < 20 else
                 " It was hardly raised: put something higher under the side, for about 30°." if kind == "tilt"
                 and tilt < 20 else "")
         text = (f"Step {number} done." if first else
-                f"Step {number} fits: {step.piece.new:.0%} of it is new surface.{hint}")
+                f"Step {number}{' (taken again)' if again else ''} fits: {step.piece.new:.0%} of it is new surface.{hint}")
         if guide.at < total:
             text += f" Next, step {guide.at + 1}: {guide.steps[guide.at][2]}"
         else:
@@ -1286,7 +1330,8 @@ class Rig(QObject):
             corners[:, 2] -= low
             points[:, 2] -= low
         fitted = [p for p in pieces if p.pose is not None]
-        fit = max(p.gap for p in fitted[1:])
+        still = lambda p: p is pieces[0] and np.array_equal(p.pose, np.eye(4))   # not so after step 1 was retaken
+        fit = max(p.gap for p in fitted if not still(p))
         os.makedirs(folder, exist_ok=True)
         np.savez(os.path.join(folder, "surface.npz"), corners=corners, shade=shade, faces=faces, table=False,
                  count=len(points), check=fit, combined=len(fitted))
@@ -1298,7 +1343,7 @@ class Rig(QObject):
                   file=f)
             for p in pieces:
                 numbers = f"overlap {p.overlap:.0%}, gap {p.gap:.3f} mm, in empty space {p.empty:.0%}"
-                state = ("the first" if p is pieces[0] else f"did not fit, left out (best try: {numbers})"
+                state = ("the first" if still(p) else f"did not fit, left out (best try: {numbers})"
                          if p.pose is None else numbers)
                 print(f"  {p.name}: {state}", file=f)
         advice = "good", f"Combined {len(fitted)} scans into one surface. They fit each other within {fit:.3f} mm."

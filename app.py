@@ -32,7 +32,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 import patterns
 from projector import COLOURS, FIXED_CARDS, FRAMES, MODES, command, eleven
 from capture import FRAME_US
-from rig import BOARD_POSITIONS, GUIDES, SLOTS, WHITE, Rig, board_turn, card_names, exposure_text, whole_frames
+from rig import (BOARD_POSITIONS, GUIDES, SLOTS, WHITE, Rig, board_turn, card_names, exposure_text, retaking,
+                 whole_frames)
 from scan3d import CAMERAS
 from view3d import View3D
 
@@ -1446,7 +1447,7 @@ class GuideCard(QFrame):
     def __init__(self, rig):
         super().__init__()
         self.setObjectName("card")
-        self.rig, self.choosing, self.key = rig, False, None
+        self.rig, self.choosing, self.key, self.retakes = rig, False, None, []
         self.title = label("Guided scans", "head")
         self.close_link = button("Close", self.close_guide, "link", "Ends the guided scans. The scans stay in Earlier "
                                  "scans.")
@@ -1490,9 +1491,12 @@ class GuideCard(QFrame):
         self.setVisible(bool(self.choosing or guide))
         self.plans.setVisible(not guide)
         self.title.setText(f"Guided scans: {GUIDES[guide.name][0]}" if guide else "Guided scans")
-        for w in (self.close_link, self.skip, self.again, self.plans):
+        for w in [self.close_link, self.skip, self.again, self.plans] + self.retakes:
             w.setEnabled(not busy)
         self.skip.setVisible(bool(guide and guide.at < len(guide.steps)))
+        self.skip.setText("Keep the scan before" if guide and retaking(guide) else "Skip this step")
+        self.skip.setToolTip("Go on with the scan this step had before" if guide and retaking(guide) else
+                             "Go on without a scan for this step")
         self.again.setVisible(bool(guide))
         finished = bool(guide and guide.at >= len(guide.steps))
         self.end.setVisible(finished)
@@ -1506,18 +1510,34 @@ class GuideCard(QFrame):
     def show_steps(self, guide):
         while self.steps.count():
             self.steps.takeAt(0).widget().deleteLater()
+        self.retakes = []
         for k, (kind, degrees, text) in enumerate(guide.steps if guide else ()):
             done, now = guide.done[k], k == guide.at
-            if done == "skipped":
-                words = f"Step {k + 1}: skipped"
-            elif done:
+            if done and done != "skipped":
                 moved = ("first scan" if done.first else f"tilted {done.tilt:.0f}°" if kind == "tilt" else
                          "upside down" if kind == "flip" else turned(done.turn))
-                words = f"✓ Step {k + 1}: {moved}" + ("" if done.first else f", {done.new:.0%} new surface")
+                measured = moved + ("" if done.first else f", {done.new:.0%} new surface")
+            if now and done and done != "skipped":     # taken again: its scan from before is used until then
+                words = (f"<b>Step {k + 1}, again.</b> {text}<br><span style='color:#8b95a5'>Until a new scan fits, the "
+                         f"one before is used: {measured}.</span>")
+            elif now:
+                words = f"<b>Step {k + 1}.</b> {text}"
+            elif done == "skipped":
+                words = f"Step {k + 1}: skipped"
+            elif done:
+                words = f"✓ Step {k + 1}: {measured}"
             else:
-                words = f"<b>Step {k + 1}.</b> {text}" if now else f"Step {k + 1}. {text}"
+                words = f"Step {k + 1}. {text}"
             words = label(words, "" if now else "faint", True)
-            line = holder(row(StepPicture(kind, degrees), (words, 1), gap=10, margin=6))
+            parts = [StepPicture(kind, degrees), (words, 1)]
+            if done and not now:
+                retake = button("Scan now" if done == "skipped" else "Retake", partial(self.rig.retake_step, k), "link",
+                                "Scan this step now" if done == "skipped" else
+                                "Scan this step again. Its scan from before is used until the new one fits.")
+                retake.setEnabled(not self.rig.busy)
+                self.retakes.append(retake)
+                parts.append(retake)
+            line = holder(row(*parts, gap=10, margin=6))
             line.setObjectName("step")
             line.setStyleSheet(f"QWidget#step {{ background: {'#22304a' if now else 'transparent'}; border-radius: 8px; }}")
             self.steps.addWidget(line)
@@ -1737,7 +1757,8 @@ class ScanPage(Page):
         self.go.setEnabled(not rig.busy and not missing and not problem)
         guide = rig.guide
         step = guide and guide.at < len(guide.steps)
-        self.go.setText(f"Scan step {guide.at + 1} of {len(guide.steps)}" if step else "Scan")
+        self.go.setText(f"Scan step {guide.at + 1} of {len(guide.steps)}{' again' if retaking(guide) else ''}" if step
+                        else "Scan")
         self.guide.refresh()
         self.guided.setEnabled(not rig.busy and not guide and not self.guide.choosing)
         self.exposure.setEnabled(not rig.busy and not missing)

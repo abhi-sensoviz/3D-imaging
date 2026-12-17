@@ -2,6 +2,19 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-17: Guided scans: retake one step
+
+**Request:** "add option to retake one step in guided scan".
+
+- On the guide card every done step has a **Retake** link, every skipped step a **Scan now** link (`rig.retake_step(k)`: it only sets `guide.at = k`). The row being retaken reads "Step 2, again. …" and says which scan is used until then; the Scan button says "Scan step 2 of 6 again"; **Skip this step** becomes **Keep the scan before** (`skip_step` leaves a done step as it is).
+- The old scan of the step stays in use until a new one fits: `fit_step` fits the new scan onto all other scans except the step's old one (`done[k].piece`), and `take_step` swaps it in only when it fitted. A refused retake changes nothing; its message adds "The scan of this step from before is still used: press Keep the scan before to go on with it."
+- After any step the card goes on with the first step that is neither done nor skipped (`next_step`), so a retake in the middle returns to where you were.
+- Retaking step 1: the other scans keep their places (the frame of the old step 1); `fit()` now keeps a pose that `pieces[0]` already has instead of setting it to identity. combined.txt then names no scan "the first". If step 1 was the only scan, it simply starts again (new `base` and `standing`).
+- Retaking a skipped step ("Scan now") is a normal new scan (`retaking()` is only true for a done step).
+- The retaken scan moves to the end of `guide.pieces`, so combined.txt lists it last.
+
+**Tests:** grid session 11:57–12:00 (in ~/3D-Scans/old): retake step 5 and step 1 with the same scans (fit again, 0.049–0.098 mm, empty 0–2 %), the board 18:03:47 as a retake of step 3 (refused, old scan kept, Keep the scan before goes on). Session 12:48–12:53: skip step 3, retake step 2 while steps 5 and 6 are open (back to step 5 after it), Scan now on step 3 (47 % new); the fit numbers equal the 12:51 combined scan. Retake while busy is refused. Demo in the window: see the guide, section 5.7.
+
 ## 2026-12-17: Guided scans on the real rig: two wrong fits
 
 **Reports:** "not properly aligning?" (the bar with holes, 11:44–11:50, step 2 turned by a quarter) and "step 4, 5, 6 not attaching anything" (a grid-like part, 11:57–12:00, Top and sides).

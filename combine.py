@@ -443,7 +443,9 @@ def fit(pieces, step=lambda text, part: None):
         if p.sample_size != finest:
             p.sample, p.sample_size = np.asarray(thin(cloud(p.points, p.normals), finest).points), finest
     first = pieces[0]
-    first.pose, first.overlap, first.new = np.eye(4), 1.0, 1.0 if first.new is None else first.new
+    if first.pose is None:                             # it may have one: guided scans, after step 1 was taken again
+        first.pose, first.overlap = np.eye(4), 1.0
+    first.new = 1.0 if first.new is None else first.new
     model = thin(sum((p.cloud() for p in pieces if p.pose is not None), o3d.geometry.PointCloud()), finest / 2)
     waiting = [p for p in pieces if p.pose is None]
     done, count = 0, max(len(waiting), 1)

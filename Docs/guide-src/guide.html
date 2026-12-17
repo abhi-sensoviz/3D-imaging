@@ -595,7 +595,7 @@ nav a.t2 .tn { width: 26pt; font-weight: 400; }
 </table>
 <figure style="width:68%; margin-left:auto; margin-right:auto">
   <img class="shot" src="shots/s5_guided.png" alt="">
-  <figcaption>Guided scans, plan Top and sides, after 3 steps (demo). Left: the steps. A done step shows what the program measured; step 4 is next. Right: the combined scan of steps 1 to 3.</figcaption>
+  <figcaption>Guided scans, plan Top and sides, after 3 steps (demo). Left: the steps. A done step shows what the program measured and has a <span class="b">Retake</span> link; step 4 is next. Right: the combined scan of steps 1 to 3.</figcaption>
 </figure>
 <h3>Place the part</h3>
 <ul>
@@ -606,19 +606,26 @@ nav a.t2 .tn { width: 26pt; font-weight: 400; }
 </ul>
 <div class="keep">
 <h3>The steps and the links on the card</h3>
-<ul>
+<div class="two" style="grid-template-columns: 1fr 30%; align-items:start">
+<ul style="margin-top:0">
   <li>A done step shows what the program measured, for example <span class="m">✓ Step 2: turned 90° to the left, 5% new surface</span> or <span class="m">✓ Step 3: tilted 30°, 12% new surface</span>. <b>New surface</b> is the part of the scan that no scan before showed. A quarter turn of a flat part adds only a few %: it fills the shadows. A raised side adds much more.</li>
   <li><span class="b">Skip this step</span>: go on without a scan for this step.</li>
+  <li><span class="b">Retake</span>, next to a done step: scan this step again, for example when the part slipped or a scan added little. The step is marked <span class="m">Step 2, again</span>, and the big button says <span class="b">Scan step 2 of 6 again</span>. Until a new scan fits, the scan from before is used, so nothing is lost if the new one does not fit. When it fits, it takes the place of the old one in the combined scan. Then the card goes on with the next open step.</li>
+  <li><span class="b">Keep the scan before</span>: shown instead of <span class="b">Skip this step</span> while a step is taken again. Goes on with the scan this step had before.</li>
+  <li><span class="b">Scan now</span>, next to a skipped step: scan it now.</li>
   <li><span class="b">Start again</span>: choose a plan and begin with step 1 again.</li>
   <li><span class="b">Close</span>: end the guided scans. All scans stay in <span class="m">Earlier scans</span>.</li>
 </ul>
+<figure style="margin-top:2pt"><img class="shot" src="shots/s5_guided_retake.png" alt=""><figcaption>Step 2 taken again (demo). Until a new scan fits, the scan before is used.</figcaption></figure>
+</div>
 </div>
 <table>
   <tr><th style="width:45%">Message</th><th>What to do</th></tr>
   <tr><td><span class="m">Step 3 fits: 12% of it is new surface. Next, step 4: …</span></td><td>Good. Do the next step.</td></tr>
   <tr><td><span class="m">… It was hardly turned: turn it about a quarter turn each time.</span></td><td>The part was turned by less than 20°. The scan is used. Turn more in the next steps.</td></tr>
   <tr><td><span class="m">… It was hardly raised: put something higher under the side, for about 30°.</span></td><td>The part was raised by less than 20°, so this scan adds little. Use a higher block for the next steps.</td></tr>
-  <tr><td><span class="m">Step 3: it does not fit onto the scans before: … Place the part again, nearer to the position before, and press Scan again for this step.</span></td><td>The scan is not used, but kept in <span class="m">Earlier scans</span>. Check the step, place the part again and press the button again. Or press <span class="b">Skip this step</span>.</td></tr>
+  <tr><td><span class="m">Step 3: it does not fit onto the scans before: … Place the part again, nearer to the position before, and press Scan again for this step.</span></td><td>The scan is not used, but kept in <span class="m">Earlier scans</span>. Check the step, place the part again and press the button again. Or press <span class="b">Skip this step</span>. For a step taken again, its scan from before is still used: press <span class="b">Keep the scan before</span> to go on with it.</td></tr>
+  <tr><td><span class="m">Step 2 (taken again) fits: 3% of it is new surface. Next, step 5: …</span></td><td>The new scan of step 2 is used instead of the old one. The old scan stays in <span class="m">Earlier scans</span>. Do the next step.</td></tr>
   <tr><td><span class="m">All steps are done. The combined scan is …</span></td><td>Done. The combined scan is shown and saved (A.2). Save it as .stl or .ply as in 5.4.</td></tr>
 </table>
 <p>The scans of the steps are normal scans, named <span class="m">… guided 1</span>, <span class="m">… guided 2</span> and so on. The combined scan is named <span class="m">… guided combined</span>. It is a combined scan as in 5.6, and it is written again after every step. You can also combine the step scans yourself later (5.6).</p>
