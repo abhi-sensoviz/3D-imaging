@@ -2,6 +2,23 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-17: Step 6 "lost" in the combined scan; board step 2 refused; 4 lights and 1 camera
+
+**1. "guided 6 had this much data but combination lost it"** (comb, Top and sides, 16:10–16:21, step 6 taken 9 times).
+- The fit is right (turn 358°, raised side opposite to step 5). Step 6 was raised only 19°.
+- 95 % of step 6's points above the table are in the combined surface (within 0.3 mm). Only 12 % of them are surface no other step had; steps 1–5 had seen the rest. So it adds 7 %.
+- What is missing is the bottom of the low (−x) end, the arches near the table: within 1 mm of the table everything is cut, and just above it the end face is lit at a grazing angle and measured thinly, so `piece()`'s speck filter (0.5 mm cells, at least 0.4 × the usual count, then open 3 × 3) drops about a third of that face. Raising the side more (30°) lifts the end higher and lights it better.
+- Tried and dropped: keeping corners of no triangle that lie densely (dense, on their neighbours' surface: as exact as mesh corners, 0.007–0.014 mm). On the raised ends of steps 5 and 6 most of these are lone pixels whose neighbours failed (probably out of focus 20–25 mm above the table). Kept loosely, they let the board 18:03:47 pass as bracket step 3 (wrong part accepted); kept only on steep faces they add under 2 %. Step 6 stayed at 6–7 % new either way. A 3D speck filter instead of the top-view cells would be the better way, if needed.
+
+**2. Board step 2 refused ("23 % of it lies in space that the scans before saw empty")** (Nucleo board on perfboard, 16:25–16:26).
+- The board is larger than the lit area (120 × 70 mm). In step 1 a strip of table shows at the right, so the table is found and the board top (7.7 mm) is kept: 196,753 points. Turned a quarter, the board covers the whole lit area: the board top is taken as the table and cut, leaving only component tops (7,609 points, 28 × 43 mm, 1–4 mm high). Nothing fits (best gap 0.16 mm, empty 22 % or more): the refusal is right.
+- Possible program fix (not made): all steps of a guided scan lie on the same table, and the light's height above the found table (`light_height`, about 195 mm on the real table) shows when the "table" is a raised board top (about 7.7 mm less): such a step could keep the board top. Until then: a strip of table must show in every step, or use only step 1 for boards larger than the lit area.
+
+**3. "4 DLP, 1 camera: what will I get?"** Simulated (ray casting, a point counts if a camera sees it and a light shines on it from the same side, neither over 80° from the surface), not measured:
+- The comb (its 6-step combined scan as the shape): your rig (light above, cameras ±24°) and 4 lights at 30° + 1 camera above both get 42 % of the surface in one scan: tops 95 %, steep sides 5 %. With one camera above, vertical walls are edge-on; with one light above they are not lit. Either way the result is a height map seen from above.
+- A made-up board (two 8.5 mm headers 3 mm apart, a 10 mm capacitor, USB socket, chip): the floor of the 3 mm gap is 0 % on your rig, 94 % with 4 lights + 1 camera; elsewhere both see the board top (79 % / 82 %). Four lights help in narrow gaps beside tall parts and on shiny parts (another light may not glare), not on side walls.
+- Pictures: scratchpad `fourlight/four_lights.png` and `four_lights_pcb.png` (lost when the scratchpad is cleared).
+
 ## 2026-12-17: Guided scans: one side face of a comb part missing
 
 **Report:** "other side is not coming in scan?" (comb part with four curved ribs, 39 × 19 × 14.6 mm, Top and sides, 14:55–15:06, steps 3 and 4 retaken).
