@@ -33,6 +33,8 @@ Thumbs.db
 *.tiff
 settings.ini
 light_memory.json
+# ... except the rig's calibration, kept as a record (see calibration-data/README.md)
+!calibration-data/calibration.npz
 
 # Logs and secrets
 *.log
