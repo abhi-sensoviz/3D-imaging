@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 import patterns
 from projector import COLOURS, FIXED_CARDS, FRAMES, MODES, command, eleven
 from capture import FRAME_US
-from rig import BOARD_POSITIONS, SLOTS, WHITE, Rig, board_turn, card_names, exposure_text, whole_frames
+from rig import BOARD_POSITIONS, GUIDES, SLOTS, WHITE, Rig, board_turn, card_names, exposure_text, whole_frames
 from scan3d import CAMERAS
 from view3d import View3D
 
@@ -1373,6 +1373,169 @@ class ShortList(QListWidget):
         return QSize(200, 76)
 
 
+class StepPicture(QWidget):
+    """How to place the part for one step of guided scans: seen from above, with the far side up (turned: the white
+    dot shows how far; tilted: the raised side is light, with the wedge under it), or from the side for upside down."""
+
+    def __init__(self, kind, degrees):
+        super().__init__()
+        self.kind, self.degrees = kind, degrees
+        self.setFixedSize(64, 46)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        part, light, line = QColor("#3b6fc4"), QColor("#cfe0ff"), QColor("#7d8797")
+        p.translate(self.width() / 2, self.height() / 2)
+        if self.kind == "flip":                        # from the side: on the table, an arrow turning it over
+            p.setPen(QPen(line, 1.5))
+            p.drawLine(QPointF(-28, 17), QPointF(28, 17))
+            p.setPen(QPen(light, 1))
+            p.setBrush(part)
+            p.drawRoundedRect(QRectF(-14, 7, 28, 10), 2, 2)
+            self.arrow(p, QRectF(-15, -16, 30, 30), 20, 140)
+            return
+        if self.kind == "flat" and self.degrees:
+            self.arrow(p, QRectF(-27, -21, 54, 42), 35, 110)
+        p.rotate(-self.degrees if self.kind == "flat" else 0)
+        p.setPen(QPen(light, 1))
+        p.setBrush(part)
+        p.drawRoundedRect(QRectF(-14, -9, 28, 18), 3, 3)
+        if self.kind == "flat":
+            p.setBrush(QColor("white"))
+            p.setPen(Qt.NoPen)
+            p.drawEllipse(QPointF(8, -4), 2.6, 2.6)
+            return
+        p.rotate(-self.degrees)                        # the raised side to the right, then turned to its place
+        half, other = (14, 9) if self.degrees % 180 == 0 else (9, 14)
+        pen = QPen(light, 4)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.drawLine(QPointF(half - 1.5, 2.5 - other), QPointF(half - 1.5, other - 2.5))
+        p.setPen(Qt.NoPen)
+        p.setBrush(line)                               # what is put under it
+        p.drawRoundedRect(QRectF(half + 2, -5, 5, 10), 1.5, 1.5)
+
+    @staticmethod
+    def arrow(p, box, start, span):
+        """An arc in this box from start over span degrees (counter-clockwise), with a head at its end."""
+        p.setPen(QPen(QColor("#7d8797"), 1.5))
+        p.setBrush(Qt.NoBrush)
+        p.drawArc(box, int(start * 16), int(span * 16))
+        a, rx, ry = math.radians(start + span), box.width() / 2, box.height() / 2
+        tip = box.center() + QPointF(rx * math.cos(a), -ry * math.sin(a))
+        way = QPointF(-rx * math.sin(a), -ry * math.cos(a))
+        way /= math.hypot(way.x(), way.y())
+        side = QPointF(-way.y(), way.x())
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#7d8797"))
+        p.drawPolygon([tip + way * 5, tip - way * 2 + side * 4, tip - way * 2 - side * 4])
+
+
+def turned(degrees):
+    """A turn seen from above, in words: turned 90° to the left."""
+    degrees = (degrees + 180) % 360 - 180
+    if abs(degrees) < 0.5:
+        return "not turned"
+    return "turned 180°" if abs(degrees) > 179.5 else f"turned {abs(degrees):.0f}° to the {'left' if degrees > 0 else 'right'}"
+
+
+class GuideCard(QFrame):
+    """Guided scans: first a choice of plans, then its steps, with the one to scan now marked."""
+
+    def __init__(self, rig):
+        super().__init__()
+        self.setObjectName("card")
+        self.rig, self.choosing, self.key = rig, False, None
+        self.title = label("Guided scans", "head")
+        self.close_link = button("Close", self.close_guide, "link", "Ends the guided scans. The scans stay in Earlier "
+                                 "scans.")
+        plans = []
+        for name, (title, what, steps) in GUIDES.items():
+            b = button(f"{title}  ({len(steps)} scans)", partial(self.start, name))
+            b.setStyleSheet("text-align: left; padding: 8px 10px;")
+            plans += [b, label(what, "faint", True), 4]
+        self.intro = label("The program tells you how to place the part for each scan, and joins the scans after each "
+                           "one. Choose what you scan:", "", True)
+        self.plans = holder(column(self.intro, 4, *plans, gap=4))
+        self.steps = QVBoxLayout()
+        self.steps.setSpacing(4)
+        self.steps.setContentsMargins(0, 0, 0, 0)
+        self.skip = button("Skip this step", rig.skip_step, "link")
+        self.again = button("Start again", self.start_again, "link", "Choose a plan and begin with step 1 again")
+        self.end = label("", "faint", True)
+        self.setLayout(column(row(self.title, None, self.close_link), self.plans, self.steps, self.end,
+                              row(self.skip, None, self.again), gap=8, margin=15))
+
+    def open(self):
+        self.choosing = not self.rig.guide
+        self.refresh()
+
+    def start(self, name):
+        self.choosing = False
+        self.rig.start_guide(name)
+
+    def start_again(self):
+        self.rig.stop_guide()
+        self.choosing = True
+        self.refresh()
+
+    def close_guide(self):
+        self.rig.stop_guide()
+        self.choosing = False
+        self.refresh()
+
+    def refresh(self):
+        guide, busy = self.rig.guide, bool(self.rig.busy)
+        self.setVisible(bool(self.choosing or guide))
+        self.plans.setVisible(not guide)
+        self.title.setText(f"Guided scans: {GUIDES[guide.name][0]}" if guide else "Guided scans")
+        for w in (self.close_link, self.skip, self.again, self.plans):
+            w.setEnabled(not busy)
+        self.skip.setVisible(bool(guide and guide.at < len(guide.steps)))
+        self.again.setVisible(bool(guide))
+        finished = bool(guide and guide.at >= len(guide.steps))
+        self.end.setVisible(finished)
+        self.end.setText("All steps are done. The combined scan is shown on the right and kept in Earlier scans." if
+                         guide and guide.combined else "All steps are done.")
+        key = guide and (guide.name, guide.at, tuple(map(id, guide.done)))
+        if key != self.key:
+            self.key = key
+            self.show_steps(guide)
+
+    def show_steps(self, guide):
+        while self.steps.count():
+            self.steps.takeAt(0).widget().deleteLater()
+        for k, (kind, degrees, text) in enumerate(guide.steps if guide else ()):
+            done, now = guide.done[k], k == guide.at
+            if done == "skipped":
+                words = f"Step {k + 1}: skipped"
+            elif done:
+                moved = ("first scan" if done.first else f"tilted {done.tilt:.0f}°" if kind == "tilt" else
+                         "upside down" if kind == "flip" else turned(done.turn))
+                words = f"✓ Step {k + 1}: {moved}" + ("" if done.first else f", {done.new:.0%} new surface")
+            else:
+                words = f"<b>Step {k + 1}.</b> {text}" if now else f"Step {k + 1}. {text}"
+            words = label(words, "" if now else "faint", True)
+            line = holder(row(StepPicture(kind, degrees), (words, 1), gap=10, margin=6))
+            line.setObjectName("step")
+            line.setStyleSheet(f"QWidget#step {{ background: {'#22304a' if now else 'transparent'}; border-radius: 8px; }}")
+            self.steps.addWidget(line)
+            if now:
+                QTimer.singleShot(50, partial(self.show_line, line))
+
+    def show_line(self, line):
+        """Scroll the page so that the step to scan now can be seen."""
+        area = self.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        try:
+            if area is not None and line.parentWidget() is not None:
+                area.ensureWidgetVisible(line, 0, 30)
+        except RuntimeError:                           # the steps were shown again meanwhile
+            pass
+
+
 class ScanPage(Page):
     def __init__(self, rig):
         super().__init__(rig, "Scan", "Put the object in front of the light and press Scan")
@@ -1420,11 +1583,14 @@ class ScanPage(Page):
         self.turn = button("Turn the demo part", rig.turn_demo_part, "link", "Turns the part on the table by 45°, as you "
                            "would between scans that you want to combine")
         self.turn.setVisible(bool(rig.room))
+        self.guide = GuideCard(rig)
+        self.guided = button("Guided scans", self.guide.open, "link", "The program tells you how to place the part "
+                             "for each of several scans,\nand joins them into one surface after each scan.")
         self.card = Card("", row(label("Result", "head"), None, self.open_folder), self.size, self.facts, self.name,
                          row(*((b, 1) for b in self.save)), gap=8)
         left = scroll(holder(column(
             Card("", self.go, self.fast, row(*((v, 1) for v in self.views), gap=6), self.why,
-                 row(self.exposure, None, self.turn), gap=9), self.card,
+                 row(self.exposure, None, self.guided), self.turn, gap=9), self.guide, self.card,
             (Card("", row(label("Earlier scans", "head"), None, self.combine, 12, self.delete), (self.earlier, 1), gap=8),
              1), gap=12)),
             BACK)
@@ -1569,6 +1735,11 @@ class ScanPage(Page):
         self.why.setText("Before you can scan:" + missing if missing else problem)
         self.why.setVisible(bool(self.why.text()))
         self.go.setEnabled(not rig.busy and not missing and not problem)
+        guide = rig.guide
+        step = guide and guide.at < len(guide.steps)
+        self.go.setText(f"Scan step {guide.at + 1} of {len(guide.steps)}" if step else "Scan")
+        self.guide.refresh()
+        self.guided.setEnabled(not rig.busy and not guide and not self.guide.choosing)
         self.exposure.setEnabled(not rig.busy and not missing)
         self.turn.setEnabled(not rig.busy)
         for camera, view in zip(rig.cameras, self.views):

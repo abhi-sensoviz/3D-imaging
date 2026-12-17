@@ -43,6 +43,33 @@ BOARD_POSITIONS = (
     ("Whole board farther away, and tip the bottom edge to the light", (0, 0, 0.2), (-20, 0, 0)),
     ("Turned like a steering wheel, left side nearer", (0, 0, 0), (0, -20, 15)),
     ("Turned the other way, right side nearer", (0, 0, 0), (0, 20, -15)))
+# Guided scans: name: (title, what for, steps). A step: (kind, degrees, what to do). kind: "flat" (turned by degrees to
+# the left from the first position, seen from above), "tilt" (one side raised by about 30°; degrees tells which, as
+# seen from above with the far side up: 0 right, 90 far, 180 left, 270 near) or "flip" (upside down, turned by degrees)
+TURN, TILT = "Turn it a quarter turn to the left, seen from above. Keep it in the middle.", "by about 30°: put something under it"
+GUIDES = {
+    "top": ("Top only", "Circuit boards and flat parts. Fills the shadows behind tall parts.", (
+        ("flat", 0, "Lay the part flat in the middle of the light."),
+        ("flat", 90, TURN),
+        ("flat", 180, "Turn it one more quarter turn to the left."),
+        ("flat", 270, "And one more quarter turn to the left."))),
+    "sides": ("Top and sides", "3D parts: the top and the walls all around.", (
+        ("flat", 0, "Lay the part flat in the middle of the light."),
+        ("flat", 90, TURN),
+        ("tilt", 270, f"Turn it back as in step 1. Then raise the side nearest to you {TILT}, for example a small block."),
+        ("tilt", 90, "Now raise the far side instead."),
+        ("tilt", 180, "Now raise the left side."),
+        ("tilt", 0, "Now raise the right side."))),
+    "around": ("All around", "3D parts, also the bottom: at the end it lies upside down.", (
+        ("flat", 0, "Lay the part flat in the middle of the light."),
+        ("flat", 90, TURN),
+        ("tilt", 270, f"Turn it back as in step 1. Then raise the side nearest to you {TILT}, for example a small block."),
+        ("tilt", 90, "Now raise the far side instead."),
+        ("tilt", 180, "Now raise the left side."),
+        ("tilt", 0, "Now raise the right side."),
+        ("flip", 0, "Turn the part upside down, in the middle of the light."),
+        ("flip", 90, "Turn it a quarter turn to the left."))),
+}
 
 
 class Stopped(Exception):
@@ -189,6 +216,7 @@ class Rig(QObject):
 
         self.boards, self.calibration = {}, self.load_calibration()
         self.check = self.settings.value("calibration/check", 0.0, float)
+        self.guide = None                              # guided scans going on: see start_guide
 
         self.player = QTimer(self, timerType=Qt.PreciseTimer, timeout=lambda: self.next_picture())
         self.timer = QTimer(self, interval=2000, timeout=self.look_for_light)
@@ -997,39 +1025,149 @@ class Rig(QObject):
 
     # ---------- scanning ----------
     def scan(self, fast, done):
-        """Photograph the object and calculate its surface. done(result)"""
+        """Photograph the object and calculate its surface. done(result). During guided scans this is the scan of
+        the current step: it is fitted onto the steps before, and done gets the combined scan."""
         if not self.ready_to_photograph():
             return
         problem = self.calibration_problem()
         if problem:
             self.message.emit("warning", problem)
             return
-        folder = os.path.join(self.folder, "scans", datetime.datetime.now().strftime("%Y-%m-%d %H-%M-%S"))
-        self.begin("Scanning")
+        guide = self.guide if self.guide and self.guide.at < len(self.guide.steps) else None
+        if guide and self.room and guide.steps[guide.at][0] == "flip":
+            self.message.emit("info", "The demo part cannot be turned upside down. Press Skip this step.")
+            return
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H-%M-%S")
+        folder = os.path.join(self.folder, "scans", f"{stamp} guided {guide.at + 1}" if guide else stamp)
+        self.begin(f"Scanning step {guide.at + 1} of {len(guide.steps)}" if guide else "Scanning")
 
         def job():
             try:
-                return self.one_scan(folder, fast)
+                result = self.one_scan(folder, fast)
             except SystemExit as problem:              # perhaps a picture in the light is damaged: store them again
                 self.memory.set = ""
                 if not isinstance(problem, scan3d.WrongCards):
                     raise
-                return self.one_scan(folder, fast)
+                result = self.one_scan(folder, fast)
+            return result, self.fit_step(guide, result) if guide else None
 
-        def arrived(result):
+        def arrived(answer):
+            result, step = answer
             self.settings.setValue("cameras/fast_frames", self.fast_frames)
             check, too_high = result.facts.get("check", 0), result.facts.get("too_high", False)
             if not self.check and not too_high:        # the first scan after a calibration
                 self.check = check
                 self.settings.setValue("calibration/check", check)
+            advice, shown = result.advice, result
+            if guide:
+                advice, shown = self.take_step(guide, result, step)
             if too_high or check > max(3 * self.check, 0.05):
                 before = f"After the calibration it was {self.check:.3f} mm. " if self.check else ""
-                self.finish("warning", f"The check value is {check:.3f} mm. That is too high. {before}Something has moved, or "
-                                       "the picture is dark. If it stays high, calibrate again.")
-            else:
-                self.finish(*result.advice)
-            done(result)
+                advice = "warning", (f"The check value is {check:.3f} mm. That is too high. {before}Something has moved, "
+                                     "or the picture is dark. If it stays high, calibrate again."
+                                     + (f" {advice[1]}" if guide else ""))
+            self.finish(*advice)
+            done(shown)
         self.camera_lane.run(job, arrived, self.failed)
+
+    # ---------- guided scans ----------
+    def start_guide(self, name):
+        """Begin guided scans with one of the GUIDES."""
+        steps = GUIDES[name][2]
+        self.guide = SimpleNamespace(name=name, steps=steps, at=0, pieces=[], done=[None] * len(steps), combined=None,
+                                     standing=True, base=0.0, turn=self.room.turn if self.room else 0.0)
+        self.place_demo_part()
+        self.changed.emit()
+
+    def skip_step(self):
+        guide = self.guide
+        if guide and guide.at < len(guide.steps) and not self.busy:
+            guide.done[guide.at] = "skipped"
+            guide.at += 1
+            self.place_demo_part()
+            self.changed.emit()
+
+    def stop_guide(self):
+        if not self.busy:
+            self.guide = None
+            self.changed.emit()
+
+    def place_demo_part(self):
+        """In the demo, the program moves the test part as the next step says. The test part is drawn like a picture,
+        with y pointing towards you, so turning to the left is turning by minus degrees there."""
+        guide = self.guide
+        if self.room and guide and guide.at < len(guide.steps):
+            kind, degrees, _ = guide.steps[guide.at]
+            if kind == "flat":
+                self.room.set_part(guide.turn - degrees)
+            elif kind == "tilt":
+                self.room.set_part(guide.turn, 30.0, -degrees % 360)
+
+    def fit_step(self, guide, result):
+        """In the thread of the cameras: fit the scan of the current step onto the scans of the steps before, and
+        save them all as one combined scan. Returns what happened."""
+        import combine                                 # it needs open3d, which takes a moment to load
+        self.step_done("Fitting the scan onto the scans before", -1)
+        depth = cv2.imread(os.path.join(result.folder, "depth.tiff"), cv2.IMREAD_UNCHANGED)
+        try:
+            piece = combine.piece(short_name(result.folder), result.corners, result.shade, result.faces, result.table,
+                                  depth=depth)
+        except SystemExit as problem:
+            return SimpleNamespace(piece=None, problem=str(problem), combined=None)
+        kind, degrees, _ = guide.steps[guide.at]
+        piece.plan = combine.plan(kind, degrees, guide.base)
+        pieces = guide.pieces + [piece]
+        if len(pieces) == 1:
+            piece.pose, piece.new = np.eye(4), 1.0
+            return SimpleNamespace(piece=piece, problem="", combined=None, motion=(0.0, 0.0))
+        try:
+            size = combine.fit(pieces, self.step_done)
+        except SystemExit:                             # it did not fit onto the only scan before
+            size = None
+        if piece.pose is None:
+            return SimpleNamespace(piece=piece, problem="", combined=None, why=combine.why_not(piece))
+        self.step_done("Building one surface from all scans", 0.8)
+        fitted = [p for p in pieces if p.pose is not None]
+        corners, shade, faces, points, grey = combine.surface(fitted, combine.spacing(size))
+        folder = guide.combined
+        if not folder or not os.path.isdir(folder):
+            folder = os.path.join(self.folder, "scans", f"{datetime.datetime.now():%Y-%m-%d %H-%M-%S} guided combined")
+        self.step_done("Saving the combined scan", 0.95)
+        combined = self.save_combined(folder, pieces, corners, shade, faces, points, grey, guide.standing)
+        return SimpleNamespace(piece=piece, problem="", combined=combined, motion=combine.motion(piece.pose))
+
+    def take_step(self, guide, result, step):
+        """In the thread of the window: take the step as done if its scan fitted. Returns the message and the scan to
+        show."""
+        number, total = guide.at + 1, len(guide.steps)
+        if step.piece is None or step.piece.pose is None:
+            why = step.problem if step.piece is None else f"it does not fit onto the scans before: {step.why}"
+            return ("warning", f"Step {number}: {why}. Place the part again, nearer to the position before, and press "
+                               "Scan again for this step. This scan is kept in Earlier scans."), result
+        first = not guide.pieces                       # usually step 1, but that may have been skipped
+        if first:
+            kind, degrees, _ = guide.steps[guide.at]
+            guide.standing, guide.base = bool(result.table), float(degrees) if kind == "flat" else 0.0
+        guide.pieces.append(step.piece)
+        turn, tilt = step.motion
+        guide.done[guide.at] = SimpleNamespace(folder=result.folder, new=step.piece.new, turn=turn, tilt=tilt,
+                                               gap=step.piece.gap, first=first)
+        guide.combined = step.combined.folder if step.combined else guide.combined
+        guide.at += 1
+        self.place_demo_part()
+        kind, degrees, _ = guide.steps[guide.at - 1]
+        planned = (degrees - guide.base + 180) % 360 - 180
+        hint = (" It was hardly turned: turn it about a quarter turn each time." if kind == "flat" and abs(planned) > 45
+                and abs((turn + 180) % 360 - 180) < 20 else
+                " It was hardly raised: put something higher under the side, for about 30°." if kind == "tilt"
+                and tilt < 15 else "")
+        text = (f"Step {number} done." if first else
+                f"Step {number} fits: {step.piece.new:.0%} of it is new surface.{hint}")
+        if guide.at < total:
+            text += f" Next, step {guide.at + 1}: {guide.steps[guide.at][2]}"
+        else:
+            text += f" All steps are done. The combined scan is {short_name(guide.combined)}." if guide.combined else ""
+        return ("good", text), step.combined or result
 
     def one_scan(self, folder, fast):
         images = self.photograph("scan", fast)
@@ -1057,6 +1195,8 @@ class Rig(QObject):
         new = os.path.join(os.path.dirname(folder), f"{stamp} {name}".strip())
         try:
             os.rename(folder, new)
+            if self.guide and self.guide.combined == folder:
+                self.guide.combined = new
             return new
         except OSError as error:
             self.report(error)
@@ -1122,41 +1262,47 @@ class Rig(QObject):
                 if k == 0:
                     standing = bool(s["table"]) or joined > 0
             corners, shade, faces, points, grey = combine.combine(pieces, self.step_done)
-            if not standing:                           # no table in the first scan: the lowest point at height 0
-                low = np.float32(np.percentile(corners[:, 2], 0.1))
-                corners[:, 2] -= low
-                points[:, 2] -= low
-            fitted = [p for p in pieces if p.pose is not None]
-            fit = max(p.gap for p in fitted[1:])
             self.step_done("Saving the combined scan", 0.95)
-            os.makedirs(folder)
-            np.savez(os.path.join(folder, "surface.npz"), corners=corners, shade=shade, faces=faces, table=False,
-                     count=len(points), check=fit, combined=len(fitted))
-            scan3d.save_ply(os.path.join(folder, "points.ply"), points, grey)
-            with open(os.path.join(folder, "combined.txt"), "w") as f:
-                print("Combined from these scans. The first stays where it is; overlap is the share of a scan that\n"
-                      "lies on the others, gap how far it is from them (mm, root mean square), and empty space the\n"
-                      "share that lies where another scan saw nothing. Near 0 is right; above 20% the fit is wrong.",
-                      file=f)
-                for p in pieces:
-                    numbers = f"overlap {p.overlap:.0%}, gap {p.gap:.3f} mm, in empty space {p.empty:.0%}"
-                    state = ("the first" if p is pieces[0] else f"did not fit, left out (best try: {numbers})"
-                             if p.pose is None else numbers)
-                    print(f"  {p.name}: {state}", file=f)
-            left = [p.name for p in pieces if p.pose is None]
-            advice = (("good", f"Combined {len(pieces)} scans into one surface. They fit each other within {fit:.3f} mm.")
-                      if not left else
-                      ("warning", f"Combined {len(fitted)} of {len(pieces)} scans. "
-                                  + ("This scan did not fit and was left out: " if len(left) == 1 else
-                                     "These scans did not fit and were left out: ")
-                                  + f"{', '.join(left)}. Each scan must show a good part of what another one shows: "
-                                  "turn or tilt the object less between two scans."))
-            return describe_scan(folder, corners, shade, faces, False, len(points), {"fit": fit}, advice, len(fitted))
+            result = self.save_combined(folder, pieces, corners, shade, faces, points, grey, standing)
+            fitted, left = result.combined, [p.name for p in pieces if p.pose is None]
+            if left:
+                result.advice = ("warning", f"Combined {fitted} of {len(pieces)} scans. "
+                                 + ("This scan did not fit and was left out: " if len(left) == 1 else
+                                    "These scans did not fit and were left out: ")
+                                 + f"{', '.join(left)}. Each scan must show a good part of what another one shows: "
+                                 "turn or tilt the object less between two scans.")
+            return result
 
         def arrived(result):
             self.finish(*result.advice)
             done(result)
         self.camera_lane.run(job, arrived, self.failed)
+
+    def save_combined(self, folder, pieces, corners, shade, faces, points, grey, standing):
+        """Save a combined scan in this folder (made if needed, the files replaced if it is there) and return it.
+        standing: the first scan stood on the table; else the lowest point is put at height 0."""
+        if not standing:
+            low = np.float32(np.percentile(corners[:, 2], 0.1))
+            corners[:, 2] -= low
+            points[:, 2] -= low
+        fitted = [p for p in pieces if p.pose is not None]
+        fit = max(p.gap for p in fitted[1:])
+        os.makedirs(folder, exist_ok=True)
+        np.savez(os.path.join(folder, "surface.npz"), corners=corners, shade=shade, faces=faces, table=False,
+                 count=len(points), check=fit, combined=len(fitted))
+        scan3d.save_ply(os.path.join(folder, "points.ply"), points, grey)
+        with open(os.path.join(folder, "combined.txt"), "w") as f:
+            print("Combined from these scans. The first stays where it is; overlap is the share of a scan that\n"
+                  "lies on the others, gap how far it is from them (mm, root mean square), and empty space the\n"
+                  "share that lies where another scan saw nothing. Near 0 is right; above 20% the fit is wrong.",
+                  file=f)
+            for p in pieces:
+                numbers = f"overlap {p.overlap:.0%}, gap {p.gap:.3f} mm, in empty space {p.empty:.0%}"
+                state = ("the first" if p is pieces[0] else f"did not fit, left out (best try: {numbers})"
+                         if p.pose is None else numbers)
+                print(f"  {p.name}: {state}", file=f)
+        advice = "good", f"Combined {len(fitted)} scans into one surface. They fit each other within {fit:.3f} mm."
+        return describe_scan(folder, corners, shade, faces, False, len(points), {"fit": fit}, advice, len(fitted))
 
     def turn_demo_part(self, degrees=45):
         """In the demo: turn the test part on the table, to try combining scans."""

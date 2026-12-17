@@ -76,6 +76,7 @@ class Room:
         self.rigs = [sim.Rig(-160.0, lens=12.04, centre=(-4, 5), size=size, pixel=pixel),
                      sim.Rig(160.0, centre=(5, -3), size=size, pixel=pixel)]
         self.part, self.turn, self.rng, self.lock = sim.test_part(), 0.0, np.random.default_rng(5), Lock()
+        self.lift, self.toward = 0.0, 0.0              # one side of the part raised, as on a wedge: see set_part
         self.boards, width = [], (BOARD["cols"] + 1) * BOARD["square"]
         for _, moved, angles in BOARD_POSITIONS:
             turn, half = board_turn(angles), np.array([BOARD["cols"] - 1, BOARD["rows"] - 1, 0]) * BOARD["square"] / 2
@@ -94,8 +95,15 @@ class Room:
 
     def turn_part(self, degrees):
         """Turn the test part on the table, as one does between two scans that are to be combined."""
+        self.set_part((self.turn + degrees) % 360, self.lift, self.toward)
+
+    def set_part(self, turn, lift=0.0, toward=0.0):
+        """Place the test part: turned by turn degrees on the table, and raised by lift degrees on the side that faces
+        toward (degrees: 0 is the +x side of the part's table, 90 the +y side)."""
         with self.lock:
-            self.turn = (self.turn + degrees) % 360
+            if (turn % 360, lift, toward) == (self.turn, self.lift, self.toward):
+                return
+            self.turn, self.lift, self.toward = turn % 360, lift, toward
             self.traces = {key: trace for key, trace in self.traces.items() if key[1] is not None}
         Thread(target=lambda: [self.traced(side) for side in (0, 1)], daemon=True).start()    # takes a few seconds
 
@@ -110,7 +118,11 @@ class Room:
             if (side, place) not in self.traces:
                 self.traces = {k: v for k, v in self.traces.items() if k[1] in (None, place)}
                 if place is None:
-                    hit = sim.part_hits(rig, sim.part_scene(rig, self.part, turn=self.turn), self.part)
+                    if self.lift:
+                        part = sim.raised_part(self.part, self.turn, self.lift, self.toward)
+                        hit = sim.part_hits(rig, sim.part_scene(rig, part, table=True), part)
+                    else:
+                        hit = sim.part_hits(rig, sim.part_scene(rig, self.part, turn=self.turn), self.part)
                 else:
                     origin, rot = self.boards[place]
                     hit = sim.board_hits(rig.to_camera(origin[None])[0], rig.R.T @ rot, **BOARD)

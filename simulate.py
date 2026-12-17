@@ -88,21 +88,44 @@ def test_part(step=0.15):
     return x, y, cv2.GaussianBlur(z, (3, 3), 0), albedo
 
 
-def part_scene(rig, part, tilt=12.0, turn=0.0):
+def part_scene(rig, part, tilt=12.0, turn=0.0, table=False):
     """Place the part on the aiming point, turned by turn degrees on its table, and return a ray-tracing scene in
-    camera coordinates."""
+    camera coordinates. table: add the table as a plane of its own at height 0 (for a part from raised_part, which
+    has no table around it)."""
     x, y, z, _ = part
     h, w = x.shape
     b = np.radians(turn)
     x, y = x * np.cos(b) - y * np.sin(b), x * np.sin(b) + y * np.cos(b)
-    a = np.radians(tilt)
-    local = np.stack([x, y * np.cos(a) - z * np.sin(a), rig.distance - z * np.cos(a) - y * np.sin(a)], -1).reshape(-1, 3)
     i = np.arange(h * w, dtype=np.uint32).reshape(h, w)
     q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
     tri = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    x, y, z = x.ravel(), y.ravel(), z.ravel()
+    if table:                                        # after the triangles of the part: see part_hits
+        x, y, z = (np.concatenate([a, b]) for a, b in ((x, [-300, 300, 300, -300]), (y, [-300, -300, 300, 300]),
+                                                       (z, [0.0] * 4)))
+        tri = np.concatenate([tri, h * w + np.array([[0, 1, 2], [0, 2, 3]], np.uint32)])
+    a = np.radians(tilt)
+    local = np.stack([x, y * np.cos(a) - z * np.sin(a), rig.distance - z * np.cos(a) - y * np.sin(a)], -1)
     scene = o3d.t.geometry.RaycastingScene()
     scene.add_triangles(o3d.core.Tensor(rig.to_camera(local).astype(np.float32)), o3d.core.Tensor(tri))
     return scene
+
+
+def raised_part(part, turn=0.0, lift=0.0, toward=0.0, rim=3.0):
+    """The test part turned by turn degrees on the table and raised by lift degrees on the side that faces toward
+    (degrees, 0: +x, 90: +y), resting on its lower edge, as on a wedge. Only the plate with its walls and a rim of
+    the table around it is kept, as the table is a plane of its own then (part_scene with table=True)."""
+    x, y, z, albedo = part
+    rows = np.flatnonzero(np.abs(y[:, 0]) < 46 + rim)
+    cols = np.flatnonzero(np.abs(x[0]) < 75 + rim)
+    x, y, z, albedo = (a[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1] for a in (x, y, z, albedo))
+    b = np.radians(turn)
+    x, y = x * np.cos(b) - y * np.sin(b), x * np.sin(b) + y * np.cos(b)
+    u, a = np.array([np.cos(np.radians(toward)), np.sin(np.radians(toward))]), np.radians(lift)
+    along = x * u[0] + y * u[1]
+    moved = along * np.cos(a) - z * np.sin(a)
+    z = along * np.sin(a) + z * np.cos(a)
+    return x + (moved - along) * u[0], y + (moved - along) * u[1], z - z.min(), albedo
 
 
 def trace(rig, hit, samples):
@@ -136,8 +159,10 @@ def part_hits(rig, scene, part):
         to_light = light - points
         shadow = scene.test_occlusions(o3d.core.Tensor(
             np.hstack([points + 1e-4 * to_light, to_light]).astype(np.float32)), tnear=0, tfar=0.999).numpy()
-        quad = r["primitive_ids"].numpy().astype(np.int64) % n_quads
+        ids = r["primitive_ids"].numpy().astype(np.int64)
+        quad = ids % n_quads
         a = albedo.ravel()[np.where(ok, quad // (w - 1) * w + quad % (w - 1), 0)]
+        a = np.where(ids >= 2 * n_quads, 0.30, a)    # the table of part_scene(..., table=True)
         return points, r["primitive_normals"].numpy(), a * ok, ok & ~shadow
     return hit
 

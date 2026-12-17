@@ -2,6 +2,36 @@
 
 Findings about the scanner, newest first.
 
+## 2026-12-17: Guided scans
+
+**Request:** a multi-scan option in which the program says how to place the part for each scan, for better combined scans.
+
+### How it works
+
+- Scan page → **Guided scans** → choose a plan:
+  - **Top only** (4 scans): flat, then three quarter turns to the left. For circuit boards and flat parts: fills the shadows behind tall parts.
+  - **Top and sides** (6 scans): flat, a quarter turn, then back as in step 1 with each side raised by about 30° in turn (near, far, left, right).
+  - **All around** (8 scans): Top and sides, then upside down, and upside down turned a quarter.
+- Each step shows a small drawing (seen from above, far side up) and its instruction. The Scan button says "Scan step 2 of 6". Steps can be skipped.
+- After every scan, the scan is fitted onto the scans of the steps before and one combined scan "… guided combined" is saved again (the same folder each time). The single scans stay too ("… guided 1", "… guided 2").
+- The step list shows what was measured: "turned 90° to the left, 5% new surface", "tilted 28°, 12% new surface". If a turn step was hardly turned (under 20°) or a tilt step hardly raised (under 15°), the program says so (the board scan 18:04:50, raised 3.4°, gets "It was hardly raised"). A quarter turn of a flat part rightly adds only a few % of new surface.
+- A scan that does not fit is not taken: the program says why and asks to scan that step again.
+
+### In combine.py
+
+- `plan(kind, degrees, base)`: first guesses from the plan (all four quarter turns; for a raised side eight directions; upside down with four turns), started from farther away (4 × the rough voxel). People turn by eye and do not know the directions of the table frame, so all directions are tried.
+- Of fits nearly as good as the best (score at least 90 %, same empty space), the one nearest the planned turn wins. It only decides between near-equal fits (symmetric parts); a scan turned the other way still fits the right way.
+- `fit()` keeps the poses of scans fitted before (one scan more per step); `surface()` builds the surface after. `why_not()` says in words why a scan did not fit.
+- `motion(pose)`: how far the part was turned (left, seen from above) and tilted.
+- The table frame is right-handed with Z up (`scan3d.upright`), so "to the left, seen from above" is a positive turn about Z.
+
+### Tests
+
+- Real scans without the window: the bracket 13:53:07 (step 1), then the board 18:03:47 as step 3 (refused: "46% of it lies in space that the scans before saw empty. It may be another part"), then the bracket tilted 13:55:23 and 13:55:43 (fit: tilted 26° and 29°, 17% and 25% new, 62.3 mm long; the real part is 61.5 mm). 4–8 s per step.
+- Without a plan the fits are the same as before (bracket and board scans).
+- Demo, in the window: Top and sides with steps 2, 5 and 6 skipped (tilts measured 30°, the demo raises exactly 30°; gaps 0.042 and 0.037 mm), Start again, Top only, Close. The demo can now raise one side of its part (`simulate.raised_part`, with the table as a plane of its own).
+- The demo part is drawn like a picture (y towards you), so in its own frame a turn to the left is minus degrees; the first test showed the demo turning right, which the fit measured correctly as 270°.
+
 ## 2026-12-16: Combine of two board scans failed ("The scans do not fit together")
 
 **Question:** the Arduino scans 18:03:47 (flat) and 18:04:50 (tilted a little) did not combine.
