@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""3D Scanner: control the light and both cameras, calibrate, scan, and look at the result in 3D.
+"""3D Scanner: control the lights and cameras, calibrate, scan, and look at the result in 3D.
 
     python app.py                  use the connected light and cameras
     python app.py --demo           try everything without hardware
@@ -32,8 +32,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 import patterns
 from projector import COLOURS, FIXED_CARDS, FRAMES, MODES, command, eleven
 from capture import FRAME_US
-from rig import (BOARD_POSITIONS, GUIDES, SLOTS, WHITE, Rig, board_turn, card_names, exposure_text, retaking,
-                 whole_frames)
+from rig import (BOARD_POSITIONS, GUIDES, MOST_LIGHTS, SETUPS, SLOTS, WHITE, Rig, board_turn, card_names,
+                 exposure_text, retaking, whole_frames)
 from scan3d import CAMERAS
 from view3d import View3D
 
@@ -138,7 +138,8 @@ def calm(widget):
 
 def missing_steps(rig, *more):
     """What must be done before: lines of text that open a page when they are clicked. more: (page, text)"""
-    steps = [(0, "Connect the light")] * (not rig.light) + [(1, "Connect the cameras")] * (not any(rig.cameras))
+    steps = [(0, f"Connect {rig.called(link)}") for link in rig.active() if not link.light]
+    steps += [(1, "Connect the camera" + "s" * (rig.setup.cameras > 1))] * (not any(rig.cameras))
     return "".join(f"<br>→ <a style='color:#7cb0ff; text-decoration:none' href='{page}'>{text}</a>"
                    for page, text in (*steps, *more))
 
@@ -349,6 +350,45 @@ def spin(low, high, value, changed=None, suffix=""):
     return w
 
 
+def dot(colour, size=10):
+    """A round dot as an icon."""
+    picture = QPixmap(size, size)
+    picture.fill(Qt.transparent)
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(colour))
+    painter.drawEllipse(QRectF(1, 1, size - 2, size - 2))
+    painter.end()
+    return QIcon(picture)
+
+
+class LightPicker(QWidget):
+    """With several lights: the light that the page shows and changes. Only that one is on. Its dot is green if it
+    is connected and answers, yellow if it does not answer, red if it is not connected."""
+
+    def __init__(self, rig, text=""):
+        super().__init__()
+        self.rig, self.dots = rig, {colour: dot(colour) for colour in ("#4ade80", "#fbbf24", "#ff8080")}
+        self.buttons = [button(f"Light {k + 1}", partial(rig.select_light, k)) for k in range(MOST_LIGHTS)]
+        for b in self.buttons:
+            b.setCheckable(True)
+        self.setLayout(row(*([label(text)] if text else []), *((b, 1) for b in self.buttons), gap=4))
+
+    def refresh(self):
+        rig = self.rig
+        self.setVisible(rig.setup.lights > 1)
+        for k, b in enumerate(self.buttons):
+            link = rig.links[k]
+            b.setVisible(k < rig.setup.lights)
+            b.setChecked(k == rig.current)
+            b.setEnabled(not rig.busy)
+            state = ("#4ade80", "connected") if link.light and link.answers else (
+                ("#fbbf24", "connected, but it does not answer") if link.light else ("#ff8080", "not connected"))
+            b.setIcon(self.dots[state[0]])
+            b.setToolTip(f"Light {k + 1}: {state[1]}. Only the chosen light is on.")
+
+
 def focus_buttons(rig):
     """Two buttons that turn the focus ring of the light for as long as they are held down."""
     out = []
@@ -549,8 +589,8 @@ class Page(QWidget):
     def __init__(self, rig, title, hint, *right):
         super().__init__()
         self.setObjectName("page")
-        self.rig, self.body, self.views = rig, QVBoxLayout(), []
-        self.setLayout(column(row(label(title, "title"), 10, (label(hint, "faint"), 1), *right), self.body, gap=14, margin=20))
+        self.rig, self.body, self.views, self.subtitle = rig, QVBoxLayout(), [], label(hint, "faint")
+        self.setLayout(column(row(label(title, "title"), 10, (self.subtitle, 1), *right), self.body, gap=14, margin=20))
         self.layout().setStretch(1, 1)
 
     def enter(self):
@@ -575,11 +615,9 @@ class LightPage(Page):
 
         self.port = drop(chosen=lambda _: self.refresh())
         self.link = button("Connect", lambda: rig.connect_light(self.port.currentData()), "main")
-        self.join = Card(
-            "Connect the light",
-            label("1. Switch the light on.    2. Plug its USB cable into this computer.    3. Choose its port here and press "
-                  "Connect. From then on it connects by itself, as long as you use the same USB socket.", "", True),
-            row((self.port, 1), self.link, gap=10))
+        self.join_title, self.join_text = label("", "head"), label("", "", True)
+        self.join = Card("", self.join_title, self.join_text, row((self.port, 1), self.link, gap=10))
+        self.picker, self.port_of = LightPicker(rig, "This page shows and changes"), None
 
         self.led = Choice([("On", True), ("Off", False)], rig.set_led)
         self.brightness = NumberSlider(0, 249, rig.brightness, rig.set_brightness)
@@ -604,27 +642,41 @@ class LightPage(Page):
         play.changed.connect(self.sheets[-1].refresh_bytes)
         for sheet, text in zip(self.sheets, ("Show a picture", "Store pictures", "Play", "All commands")):
             self.tabs.addTab(sheet if sheet is self.sheets[-1] else scroll(sheet), text)
-        self.body.addLayout(column(self.join, (row(self.controls, (self.tabs, 1), gap=14), 1), gap=14))
+        self.body.addLayout(column(self.picker, self.join, (row(self.controls, (self.tabs, 1), gap=14), 1), gap=14))
 
     def refresh(self):
         rig = self.rig
         ready = bool(rig.light) and not rig.busy
+        several, name = rig.setup.lights > 1, rig.called(rig.chosen)
         if rig.light:
-            text = f"Connected to {rig.port}" + ("" if rig.answers else ", but the light does not answer")
+            text = f"Connected to {rig.port}" + ("" if rig.answers else f", but {name} does not answer")
         else:
             text = "Connecting ..." if rig.connecting else "Not connected"
+        text = f"Light {rig.current + 1}: {text[:1].lower()}{text[1:]}" if several else text
         self.state.setText(f"<span style='color:{'#4ade80' if rig.light and rig.answers else '#fbbf24'}'>●</span>&nbsp; {text}")
         self.off.setVisible(bool(rig.light) and not rig.room)
         self.off.setEnabled(not rig.busy)
+        self.picker.refresh()
+        self.join_title.setText(f"Connect {name}")
+        self.join_text.setText(
+            "1. Switch the light on.    2. Plug its USB cable into this computer.    3. Choose its port here and press "
+            "Connect. From then on it connects by itself, as long as you use the same USB socket." + (
+                " Do this for each light: choose it above. Each light needs a USB socket of its own." if several else ""))
 
-        names = [p.device for p in rig.ports]
-        if [self.port.itemData(k) for k in range(1, self.port.count())] != names or not self.port.count():
+        names, users = [p.device for p in rig.ports], {link.port: link for link in rig.active() if link.light}
+        if ([self.port.itemData(k) for k in range(1, self.port.count())] != names or not self.port.count()
+                or self.port_of != (rig.current, tuple(users))):
+            self.port_of = rig.current, tuple(users)
             self.port.clear()
             self.port.addItem("Choose the port. It appears here when the cable is plugged in", None)
             for p in rig.ports:
-                self.port.addItem(f"{p.device}   {p.description if p.description != 'n/a' else 'built-in port'}", p.device)
-            usual = rig.settings.value("light/port", "", str)
+                user = users.get(p.device)
+                taken = f"   (used by {rig.called(user)})" if user and user is not rig.chosen else ""
+                self.port.addItem(f"{p.device}   {p.description if p.description != 'n/a' else 'built-in port'}{taken}",
+                                  p.device)
+            usual = rig.saved_port()
             self.port.setCurrentIndex(max(0, self.port.findData(usual if usual in names else rig.suggested_port())))
+            self.start.setCurrentIndex(max(0, self.start.findData(rig.start_card)))
         self.join.setVisible(not rig.light and not rig.room)
         self.port.setEnabled(bool(names))
         self.link.setEnabled(bool(self.port.currentData()) and not rig.connecting and not rig.busy)
@@ -706,6 +758,8 @@ class StoreTab(QWidget):
         sets.setColumnStretch(1, 1)
         for k, (name, title, text) in enumerate((
                 ("scan", "Scan set", "18 pictures. Stored automatically when you scan"),
+                ("scan-rows", "Scan set, horizontal", "The same with horizontal stripes, for a light on a bar beside the "
+                 "camera. Stored automatically when you scan"),
                 ("calibration", "Calibration set", "21 pictures. Stored automatically when you calibrate"),
                 ("lines", "Line widths", "21 pictures with three lines, from wide to narrow"),
                 ("ramp", "Grey steps", "21 even greys from black to white, to test the brightness"),
@@ -991,8 +1045,10 @@ class CommandsTab(QWidget):
     def refresh(self, ready):
         self.refresh_bytes()
 
-    def note(self, packet, answer):
+    def note(self, number, packet, answer):
         text = packet.hex(" ").upper() if len(packet) < 20 else f"{packet[:7].hex(' ').upper()} ... {len(packet)} bytes"
+        if self.rig.setup.lights > 1:
+            text = f"light {number + 1}:  {text}"
         text += "   answer: " + (answer.hex(" ").upper() if answer else "none")
         if text == self.last:                          # playing in a loop: count instead of filling the log
             self.repeats += 1
@@ -1013,14 +1069,17 @@ class CamerasPage(Page):
         self.swap = button("Swap left and right", self.swap_sides)
         super().__init__(rig, "Cameras", "Aim and focus both cameras, then set the exposure", self.swap, self.search)
         self.picks, self.traces, self.notes, self.traced, self.trace_from, self.used = [], [], [], None, 0.0, None
+        self.cards, self.titles = [], []
         sides = QHBoxLayout()
         sides.setSpacing(14)
         for side in CAMERAS:
             view, pick, trace, note = LiveView(), drop(chosen=lambda _: self.refresh()), Trace(), label("", "faint")
             for group, w in ((self.views, view), (self.picks, pick), (self.traces, trace), (self.notes, note)):
                 group.append(w)
-            sides.addWidget(Card("", row(label(f"{side.title()} camera", "head"), 10, (pick, 1)), (view, 1),
-                                 row(label("Sharpness"), (trace, 1)), note), 1)
+            self.titles.append(label(f"{side.title()} camera", "head"))
+            self.cards.append(Card("", row(self.titles[-1], 10, (pick, 1)), (view, 1), row(label("Sharpness"), (trace, 1)),
+                                   note))
+            sides.addWidget(self.cards[-1], 1)
         self.use = button("Use these cameras", self.open, "big")
         self.use.setMinimumWidth(320)
 
@@ -1035,13 +1094,11 @@ class CamerasPage(Page):
         for k, (text, slider) in enumerate((("Exposure", self.exposure), ("Brightness", self.brightness))):
             sliders.addWidget(label(text), k, 0)
             sliders.addWidget(slider, k, 1)
+        self.aim, self.focus = label("", "faint", True), label("", "faint", True)
+        self.picker = LightPicker(rig)
         self.steps = holder(row(
-            (Card("1  Aim", label("Put your object in its place. Turn each camera until the cross is in the middle of its "
-                                  "picture.", "faint", True), self.cross, middle, None, gap=8), 1),
-            (Card("2  Focus", label("First the light: hold a button until the checkerboard on the object is sharp. Then "
-                                    "turn each lens: its line goes up, then down. Turn back until it touches the dashed "
-                                    "line.", "faint", True),
-                  self.checker, focus_buttons(rig), None, gap=8), 1),
+            (Card("1  Aim", self.aim, self.cross, middle, None, gap=8), 1),
+            (Card("2  Focus", self.focus, self.picker, self.checker, focus_buttons(rig), None, gap=8), 1),
             (Card("3  Exposure", self.auto, sliders, red, None, gap=8), 1), gap=14))
         self.body.addLayout(column((sides, 1), row(None, self.use, None), self.steps, gap=12))
         rig.live.connect(self.show_live)
@@ -1079,11 +1136,13 @@ class CamerasPage(Page):
             self.notes[k].setText(text)
 
     def chosen(self):
-        return [pick.currentData() or "" for pick in self.picks]
+        return [(pick.currentData() or "") if k < self.rig.setup.cameras else "" for k, pick in enumerate(self.picks)]
 
     def open(self):
         left, right = self.chosen()
-        if left == right:
+        if self.rig.setup.cameras == 1:
+            self.rig.open_cameras(left, "")
+        elif left == right:
             self.rig.message.emit("warning", "Left and right are the same camera. Choose two different ones.")
         else:
             self.rig.open_cameras(left, right)
@@ -1093,10 +1152,26 @@ class CamerasPage(Page):
 
     def refresh(self):
         rig, opened = self.rig, any(self.rig.cameras)
+        one, several = rig.setup.cameras == 1, rig.setup.lights > 1
+        self.subtitle.setText("Aim and focus the camera, then set the exposure" if one else
+                              "Aim and focus both cameras, then set the exposure")
+        self.aim.setText(
+            "The camera looks straight down. Tick the box below, then for each light: choose it in 2, show its cross and "
+            "tilt the light until the cross is in the middle of the picture." if several else
+            f"Put your object in its place. Turn {'the camera' if one else 'each camera'} until the cross is in the "
+            "middle of its picture.")
+        self.focus.setText((
+            "First each light: choose it, then hold a button until the checkerboard on the object is sharp. "
+            if several else "First the light: hold a button until the checkerboard on the object is sharp. ")
+            + f"Then turn {'the' if one else 'each'} lens: its line goes up, then down. Turn back until it touches the "
+            "dashed line.")
+        self.picker.refresh()
+        self.cards[1].setVisible(not one)
+        self.titles[0].setText("Camera" if one else "Left camera")
         names = rig.found + [n for n in rig.names if n and n not in rig.found]
         for k, pick in enumerate(self.picks):
             if self.used != rig.names or [pick.itemData(i) for i in range(1, pick.count())] != names:
-                keep = rig.names[k] or (names[k] if len(names) > k and not any(rig.names) else "")
+                keep = rig.names[k] or (names[k] if len(names) > k and not any(rig.names) and k < rig.setup.cameras else "")
                 pick.clear()
                 for text, value in [("No camera", "")] + [(n, n) for n in names]:
                     pick.addItem(text, value)
@@ -1116,6 +1191,7 @@ class CamerasPage(Page):
         self.use.setVisible(any(self.chosen()) and (not opened or self.chosen() != rig.names))
         for w, usable in ((self.use, True), (self.search, True), (self.swap, all(rig.cameras)), (self.steps, opened)):
             w.setEnabled(ready and usable)
+        self.swap.setVisible(not one)
         self.exposure.set(rig.exposure, *rig.exposure_range)
         self.brightness.set(rig.brightness)
 
@@ -1124,10 +1200,11 @@ class CamerasPage(Page):
 class CalibratePage(Page):
     def __init__(self, rig):
         super().__init__(rig, "Calibrate", "Show the program a board, so that it learns where the light and the cameras are")
-        saved = rig.settings.value
+        saved = rig.value
         self.cols, self.rows = spin(3, 40, saved("board/columns", 11, int)), spin(3, 40, saved("board/rows", 8, int))
         self.square = calm(QDoubleSpinBox(minimum=1, maximum=200, decimals=2, singleStep=0.1, suffix=" mm"))
         self.square.setValue(saved("board/square", 12.0, float))
+        self.setup = rig.setup.key                     # the setup whose board is shown
         self.square.setToolTip("It sets the scale of all scans. Measure ten squares with a caliper and divide by ten.")
         for w in (self.cols, self.rows, self.square):
             w.valueChanged.connect(self.board_changed)
@@ -1138,13 +1215,12 @@ class CalibratePage(Page):
         self.exposure = button("Find the best exposure", rig.find_exposure, "link")
         self.calculate = button("Calculate", self.calculate_now, "main")
         self.progress, self.result = label("", "faint", True), label("", "faint", True)
+        self.sizes = label("", "faint", True)
         left = holder(column(
             Card("1  The board", label("You need a checkerboard, printed and glued on a flat, stiff plate.", "", True),
                  button("Make a board to print ...", self.print_board),
                  row(label("Inner corners"), (self.cols, 1), label("×"), (self.rows, 1)),
-                 row(label("One square"), (self.square, 1)),
-                 label("12 × 9 squares have 11 × 8 inner corners. A good size is 5 mm if the light is 20 cm above the table, "
-                       "12 mm at 45 cm. Measure it after printing.", "faint", True), gap=7),
+                 row(label("One square"), (self.square, 1)), self.sizes, gap=7),
             Card("2  Take 10 to 13 positions", row(self.pose, (self.next, 1), gap=12), self.take, self.auto, self.exposure,
                  gap=8),
             Card("3  Calculate", self.progress, self.calculate, self.result, gap=8), None, gap=12))
@@ -1152,7 +1228,9 @@ class CalibratePage(Page):
         left.setFixedWidth(340)
 
         self.views = [LiveView(tight=True), LiveView(tight=True)]
-        cards = row(*((Card(f"{side.title()} camera", view), 1) for side, view in zip(CAMERAS, self.views)), gap=14)
+        self.titles = [label(f"{side.title()} camera", "head") for side in CAMERAS]
+        self.cards = [Card("", title, view) for title, view in zip(self.titles, self.views)]
+        cards = row(*((card, 1) for card in self.cards), gap=14)
         self.again = button("Remove all", self.start_again, "link")
         self.table = QGridLayout()
         self.table.setHorizontalSpacing(10)
@@ -1160,9 +1238,8 @@ class CalibratePage(Page):
         self.table.setColumnStretch(1, 1)
         self.table.setColumnStretch(5, 1)
         self.table.setColumnMinimumWidth(3, 24)
-        hint = label("Both cameras must see the whole board. Blue dots show where it has been: fill the whole picture with "
-                     "them. If you move a camera or the light, remove all positions and start again.", "faint", True)
-        positions = Card("", row(label("Positions", "head"), None, self.again), hint,
+        self.hint = label("", "faint", True)
+        positions = Card("", row(label("Positions", "head"), None, self.again), self.hint,
                          (scroll(holder(column(self.table, None))), 1), gap=8)
         self.body.addLayout(row(left, (column(cards, (positions, 1), gap=14), 1), gap=14))
         self.hold, self.last, self.still = 0.0, None, None
@@ -1172,8 +1249,10 @@ class CalibratePage(Page):
         return self.cols.value(), self.rows.value()
 
     def board_changed(self):
+        if self.setup != self.rig.setup.key:          # the values of another setup are being put in
+            return
         for name, w in (("columns", self.cols), ("rows", self.rows), ("square", self.square)):
-            self.rig.settings.setValue(f"board/{name}", w.value())
+            self.rig.set_value(f"board/{name}", w.value())
         if self.isVisible():
             self.rig.set_live(True, self.board())
 
@@ -1222,23 +1301,30 @@ class CalibratePage(Page):
 
     def taken(self, whites, corners, reasons):
         sides = [k for k, camera in enumerate(self.rig.cameras) if camera]
-        for k, white, found, reason in zip(sides, whites, corners, reasons):
+        parts, lights = self.rig.parts(), self.rig.setup.lights > 1
+        # with one camera and several lights, its picture tells the first light that had a problem
+        notes = [next((f"{part}: {reason}" for part, reason in zip(parts, reasons) if reason), "")] if lights else reasons
+        for k, white, found, reason in zip(sides, whites, corners, notes):
             h, w = white.shape
             small = cv2.cvtColor(cv2.resize(white, (900, round(h * 900 / w)), interpolation=cv2.INTER_AREA),
                                  cv2.COLOR_GRAY2RGB)
             self.views[k].show_view(SimpleNamespace(image=small, corners=found))
-            self.views[k].note = ("Board found", "#4ade80") if found is not None else (reason.capitalize(), "#ff8080")
+            self.views[k].note = (reason[:1].upper() + reason[1:], "#ff8080") if reason else ("Board found", "#4ade80")
         self.hold = time.time() + 2.5                  # leave the result on the screen for a moment
         good = not any(reasons)
         if self.auto.isChecked():
             QApplication.beep()
             if self.good_positions() >= len(BOARD_POSITIONS):
                 self.auto.setChecked(False)
-        reason = next((r for r in reasons if r), "")
+        reason, part = next(((r, p) for r, p in zip(reasons, parts) if r), ("", ""))
+        where = ("in the picture, and every light must light all of it" if lights else
+                 "in both pictures" if len(parts) > 1 else "in the picture")
         self.rig.message.emit("good" if good else "warning", "Position taken. Now move the board." if good else (
-            "No checkerboard was found. Put the printed board in place of your object. All of it must be in both pictures, "
-            f"and it must have {self.cols.value()} × {self.rows.value()} inner corners." if reason == "board not found" else
-            f"This position cannot be used: {reason.split('.')[0]}. Move the board and try again."))
+            f"No checkerboard was found{f' with {part}' if lights else ''}. Put the printed board in place of your "
+            f"object. All of it must be {where}, and it must have {self.cols.value()} × {self.rows.value()} inner corners."
+            if reason == "board not found" else
+            f"This position cannot be used: {f'{part}: ' if lights else ''}{reason.split('.')[0]}. Move the board and "
+            "try again."))
         self.collect_dots()
         self.refresh()
 
@@ -1262,19 +1348,42 @@ class CalibratePage(Page):
     def start_again(self):
         if QMessageBox.question(self, "Remove all", "Remove all positions? Their pictures stay in the folder \"old\"."
                                 ) == QMessageBox.Yes:
-            self.remove(os.path.join(self.rig.folder, "calibration"))
+            self.remove(os.path.join(self.rig.home(), "calibration"))
 
     def refresh(self):
         rig, places, ready = self.rig, self.rig.positions(), not self.rig.busy
         good = sum(not any(sides) for _, sides in places)
+        one, lights = rig.setup.cameras == 1, rig.setup.lights > 1
+        if self.setup != rig.setup.key:                # another setup: its board, which board_changed need not save
+            for w, name, default in ((self.cols, "columns", 11), (self.rows, "rows", 8), (self.square, "square", 12.0)):
+                w.setValue(rig.value(f"board/{name}", default, type(default)))
+            self.setup = rig.setup.key
+            if self.isVisible():
+                rig.set_live(True, self.board())
+        device = "the camera" if lights else "the light"
+        self.subtitle.setText(f"Show the program a board, so that it learns where the light{'s' * lights} and the "
+                              f"camera{'s' * (not one)} are")
+        self.sizes.setText("12 × 9 squares have 11 × 8 inner corners. " + (
+            "A good size is 6 mm if the bar is 25 cm above the table, 12 mm at 50 cm." if lights else
+            "A good size is 5 mm if the light is 20 cm above the table, 12 mm at 45 cm.") + " Measure it after printing.")
+        self.hint.setText("The camera must see the whole board, and every light must light all of it. " if lights else
+                          "The camera must see the whole board. " if one else "Both cameras must see the whole board. ")
+        self.hint.setText(self.hint.text() + "Blue dots show where it has been: fill the whole picture with them. If you "
+                          f"move {'the camera' if one else 'a camera'} or {'a light' if lights else 'the light'}, remove "
+                          "all positions and start again.")
+        self.cards[1].setVisible(not one)
+        self.titles[0].setText("Camera" if one else "Left camera")
         while self.table.count():
-            self.table.takeAt(0).widget().deleteLater()
+            gone = self.table.takeAt(0).widget()
+            gone.hide()                                # else it shows until it is deleted
+            gone.deleteLater()
         half = max(7, (len(places) + 1) // 2)
         for k, (folder, sides) in enumerate(places):
             used = not any(sides)
             mark = label(f"<span style='color:{'#4ade80' if used else '#ff8080'}'>{'✓' if used else '✗'}</span> &nbsp;{k + 1}")
-            why = "; ".join(f"{side}: {reason}" if len(sides) > 1 else reason
-                            for side, reason in zip(CAMERAS, sides) if reason) or "good"
+            parts = [f"light {n + 1}" for n in range(len(sides))] if lights else CAMERAS
+            why = "; ".join(f"{part}: {reason}" if len(sides) > 1 else reason
+                            for part, reason in zip(parts, sides) if reason) or "good"
             error = rig.place_error(folder)
             if used and error:
                 why = f"large error of {error[0]:.1f} px, left out" if error[1] else f"good, error {error[0]:.2f} px"
@@ -1288,9 +1397,9 @@ class CalibratePage(Page):
         self.pose.show_number(good)
         missing = missing_steps(rig)
         self.next.setText("Before you start:" + missing if missing else
-                          "Put the printed board in place of your object: flat, in the middle, facing the light." if not good
-                          else BOARD_POSITIONS[good][0] + "." if good < len(BOARD_POSITIONS) else
-                          "That is enough. Press Calculate, or take more positions as you like.")
+                          f"Put the printed board in place of your object: flat, in the middle, facing {device}." if not good
+                          else BOARD_POSITIONS[good][0].replace("the light", device) + "." if good < len(BOARD_POSITIONS)
+                          else "That is enough. Press Calculate, or take more positions as you like.")
         self.take.setText(f"Take position {len(places) + 1}")
         seeing = ready and bool(rig.light) and any(rig.cameras)
         for w in (self.take, self.auto, self.exposure):
@@ -1305,6 +1414,13 @@ class CalibratePage(Page):
         cal = rig.calibration
         if not cal:
             self.result.setText("Not calibrated yet.")
+        elif "date" in cal and "KL0" in cal:
+            count = int(cal["lights"])
+            errors = [f"camera {float(cal['error0']):.2f}"] + [f"light {k + 1} {float(cal[f'errorL{k}']):.2f}"
+                                                               for k in range(count)]
+            apart = [f"light {k + 1} {np.linalg.norm(cal[f'TL{k}']):.0f} mm" for k in range(count)]
+            self.result.setText(f"Calibrated on {cal['date']:%d %b %Y, %H:%M}.\nLens error in pixels: {', '.join(errors)}. "
+                                f"Below 0.5 is good.\nDistance from the camera: {', '.join(apart)}. Check it with a ruler.")
         elif "date" in cal:
             names = CAMERAS if "K1" in cal else ["camera"]
             errors = [f"{name} {float(cal[f'error{k}']):.2f}" for k, name in enumerate(names)]
@@ -1451,11 +1567,12 @@ class GuideCard(QFrame):
         self.title = label("Guided scans", "head")
         self.close_link = button("Close", self.close_guide, "link", "Ends the guided scans. The scans stay in Earlier "
                                  "scans.")
-        plans = []
-        for name, (title, what, steps) in GUIDES.items():
-            b = button(f"{title}  ({len(steps)} scans)", partial(self.start, name))
+        plans, self.choices = [], []
+        for name, (title, what, _) in GUIDES.items():
+            b, words = button("", partial(self.start, name)), label(what, "faint", True)
             b.setStyleSheet("text-align: left; padding: 8px 10px;")
-            plans += [b, label(what, "faint", True), 4]
+            plans += [b, words, 4]
+            self.choices.append((name, title, b, words))
         self.intro = label("The program tells you how to place the part for each scan, and joins the scans after each "
                            "one. Choose what you scan:", "", True)
         self.plans = holder(column(self.intro, 4, *plans, gap=4))
@@ -1490,6 +1607,11 @@ class GuideCard(QFrame):
         guide, busy = self.rig.guide, bool(self.rig.busy)
         self.setVisible(bool(self.choosing or guide))
         self.plans.setVisible(not guide)
+        for name, title, b, words in self.choices:     # the steps depend on the setup. One scan needs no guide
+            count = len(self.rig.guide_steps(name))
+            b.setText(f"{title}  ({count} scans)")
+            b.setVisible(count > 1)
+            words.setVisible(count > 1)
         self.title.setText(f"Guided scans: {GUIDES[guide.name][0]}" if guide else "Guided scans")
         for w in [self.close_link, self.skip, self.again, self.plans] + self.retakes:
             w.setEnabled(not busy)
@@ -1509,7 +1631,9 @@ class GuideCard(QFrame):
 
     def show_steps(self, guide):
         while self.steps.count():
-            self.steps.takeAt(0).widget().deleteLater()
+            gone = self.steps.takeAt(0).widget()
+            gone.hide()
+            gone.deleteLater()
         self.retakes = []
         for k, (kind, degrees, text) in enumerate(guide.steps if guide else ()):
             done, now = guide.done[k], k == guide.at
@@ -1561,14 +1685,13 @@ class ScanPage(Page):
         super().__init__(rig, "Scan", "Put the object in front of the light and press Scan")
         self.result = None
         self.go = button("Scan", self.scan, "big", "Or press F5")
-        self.fast = tick("Fast scan, with trigger wire", tip="Needs a wire from the trigger output of the light to each "
-                         "camera. It carries pulses of 5 V.\nWithout it, the computer changes the pictures. That takes "
-                         "about 7 seconds.")
+        self.fast = tick("Fast scan, with trigger wire")
         self.why = label("", "", True)
         self.why.linkActivated.connect(self.open_page)
         self.views = [LiveView(tight=True), LiveView(tight=True)]
         self.exposure = button("Find the best exposure", rig.find_exposure, "link")
         self.size, self.facts = label("", "big", True), label("", "faint", True)
+        self.setup = None                              # the setup the texts are for
         self.name = QLineEdit()
         self.name.setPlaceholderText("Give it a name")
         self.name.setMinimumHeight(32)
@@ -1750,6 +1873,16 @@ class ScanPage(Page):
 
     def refresh(self):
         rig = self.rig
+        if self.setup != rig.setup.key:
+            self.setup, lights = rig.setup.key, rig.setup.lights > 1
+            self.subtitle.setText("Put the object under the camera and press Scan" if lights else
+                                  "Put the object in front of the light and press Scan")
+            self.fast.setToolTip(
+                ("Needs a wire from the trigger output of every light to the camera, joined through diodes. "
+                 if lights else "Needs a wire from the trigger output of the light to each camera. ")
+                + "It carries pulses of 5 V.\nWithout it, the computer changes the pictures. That takes about 7 seconds"
+                + (" per light." if lights else "."))
+            self.views[1].setVisible(rig.setup.cameras > 1)
         missing = missing_steps(rig, *([] if rig.calibration else [(2, "Calibrate")]))
         problem = rig.calibration_problem() if rig.calibration and any(rig.cameras) else ""
         self.why.setText("Before you can scan:" + missing if missing else problem)
@@ -1824,7 +1957,10 @@ class Window(QMainWindow):
         try_demo = button("Try it without hardware", self.start_demo, "link")
         try_demo.setVisible(not rig.room)
         title = label("3D Scanner", "big")
-        side.setLayout(column(title, 10, *self.nav, None, demo, try_demo,
+        self.setups = drop([(setup.title, key) for key, setup in SETUPS.items()], rig.set_setup)
+        self.setups.setToolTip("How the scanner is built. Each setup has its own calibration, cameras and exposure.\n"
+                               "The scans of all setups are kept together.")
+        side.setLayout(column(title, 10, label("Setup", "faint"), self.setups, 12, *self.nav, None, demo, try_demo,
                               button("Open the scans folder", self.open_folder, "link"), gap=5, margin=14))
 
         self.note_icon, self.note_text = label(), label("", "", True)
@@ -1877,8 +2013,14 @@ class Window(QMainWindow):
         cal = rig.calibration
         if rig.room and not rig.busy:                  # the demo: the board while calibrating, else the test part
             rig.room.place(good if self.stack.currentWidget() is self.pages[2] else None)
-        self.nav[0].set_state("not connected" if not rig.light else "connected" if rig.answers else "no answer",
-                              bool(rig.light and rig.answers))
+        self.setups.setCurrentIndex(self.setups.findData(rig.setup.key))
+        self.setups.setEnabled(not rig.busy)
+        if rig.setup.lights > 1:
+            lit = sum(bool(link.light and link.answers) for link in rig.active())
+            self.nav[0].set_state(f"{lit} of {rig.setup.lights} connected", lit == rig.setup.lights)
+        else:
+            self.nav[0].set_state("not connected" if not rig.light else "connected" if rig.answers else "no answer",
+                                  bool(rig.light and rig.answers))
         self.nav[1].set_state(f"{cameras} connected" if cameras else "not connected", cameras > 0)
         unfit = bool(cal and cameras and rig.calibration_problem())
         self.nav[2].set_state("not done" if not cal and not good else f"{good} positions" if not cal else

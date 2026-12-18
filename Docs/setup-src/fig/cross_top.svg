@@ -1,0 +1,29 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 628 594' width='628' height='594'><defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,1 L9,5 L0,9 z' fill='#6b6a66'/></marker><pattern id='hatch' width='7' height='7' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><line x1='0' y1='0' x2='0' y2='7' stroke='#b45309' stroke-width='1.6' opacity='0.55'/></pattern></defs><rect x='0' y='0' width='627.6' height='594.0' fill='#f4f3ef'/>
+<polygon points='250.1,399.6 250.1,188.3 377.5,201.8 377.5,386.9' fill='#fde68a' fill-opacity='0.5' stroke='none' stroke-width='1.0'/>
+<polygon points='377.5,194.4 377.5,405.7 250.1,392.2 250.1,207.2' fill='#fde68a' fill-opacity='0.5' stroke='none' stroke-width='1.0'/>
+<polygon points='416.4,360.7 205.1,360.7 218.6,233.3 403.7,233.3' fill='#fde68a' fill-opacity='0.5' stroke='none' stroke-width='1.0'/>
+<polygon points='211.2,233.3 422.5,233.3 409.0,360.7 224.0,360.7' fill='#fde68a' fill-opacity='0.5' stroke='none' stroke-width='1.0'/>
+<polygon points='250.1,399.6 250.1,188.3 377.5,201.8 377.5,386.9' fill='none' fill-opacity='1.0' stroke='#b45309' stroke-width='1.2'/>
+<polygon points='377.5,194.4 377.5,405.7 250.1,392.2 250.1,207.2' fill='none' fill-opacity='1.0' stroke='#b45309' stroke-width='1.2'/>
+<polygon points='416.4,360.7 205.1,360.7 218.6,233.3 403.7,233.3' fill='none' fill-opacity='1.0' stroke='#b45309' stroke-width='1.2'/>
+<polygon points='211.2,233.3 422.5,233.3 409.0,360.7 224.0,360.7' fill='none' fill-opacity='1.0' stroke='#b45309' stroke-width='1.2'/>
+<polygon points='250.1,360.7 377.5,360.7 377.5,233.3 250.1,233.3' fill='url(#hatch)' fill-opacity='1.0' stroke='#b45309' stroke-width='1.6'/>
+<polygon points='244.0,390.2 383.7,390.2 383.7,203.9 244.0,203.9' fill='none' fill-opacity='1' stroke='#2563eb' stroke-width='1.6' stroke-dasharray='6 4'/>
+<line x1='313.8' y1='297.0' x2='493.2' y2='297.0' stroke='#b8bec7' stroke-width='16.8' stroke-linecap='round' opacity='0.55'/>
+<g transform='translate(493.2,297.0) rotate(0.0)'><rect x='-7.2' y='-20.4' width='67.2' height='40.8' rx='4' fill='#2b303a'/><circle cx='0' cy='0' r='7.2' fill='#111827' stroke='#e5e7eb' stroke-width='1'/></g>
+<text x='594.0' y='302.0' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>Light 1</text>
+<line x1='313.8' y1='297.0' x2='134.4' y2='297.0' stroke='#b8bec7' stroke-width='16.8' stroke-linecap='round' opacity='0.55'/>
+<g transform='translate(134.4,297.0) rotate(-180.0)'><rect x='-7.2' y='-20.4' width='67.2' height='40.8' rx='4' fill='#2b303a'/><circle cx='0' cy='0' r='7.2' fill='#111827' stroke='#e5e7eb' stroke-width='1'/></g>
+<text x='33.6' y='302.0' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>Light 2</text>
+<line x1='313.8' y1='297.0' x2='313.8' y2='117.6' stroke='#b8bec7' stroke-width='16.8' stroke-linecap='round' opacity='0.55'/>
+<g transform='translate(313.8,117.6) rotate(-90.0)'><rect x='-7.2' y='-20.4' width='67.2' height='40.8' rx='4' fill='#2b303a'/><circle cx='0' cy='0' r='7.2' fill='#111827' stroke='#e5e7eb' stroke-width='1'/></g>
+<text x='313.8' y='36.2' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>Light 3</text>
+<line x1='313.8' y1='297.0' x2='313.8' y2='476.4' stroke='#b8bec7' stroke-width='16.8' stroke-linecap='round' opacity='0.55'/>
+<g transform='translate(313.8,476.4) rotate(-270.0)'><rect x='-7.2' y='-20.4' width='67.2' height='40.8' rx='4' fill='#2b303a'/><circle cx='0' cy='0' r='7.2' fill='#111827' stroke='#e5e7eb' stroke-width='1'/></g>
+<text x='313.8' y='567.8' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>Light 4</text>
+<rect x='296.4' y='279.6' width='34.8' height='34.8' rx='3' fill='#5b6470'/>
+<circle cx='313.8' cy='297.0' r='9.6' fill='#3f4652' stroke='#e5e7eb' stroke-width='1'/>
+<line x1='250.1' y1='376.7' x2='377.5' y2='376.7' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='417.5' y='410.7' font-size='13' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>106 × 106 mm:</text>
+<text x='417.5' y='426.7' font-size='13' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>all 4 lights</text>
+<text x='6.0' y='16.0' font-size='12' text-anchor='start' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>seen from above</text></svg>

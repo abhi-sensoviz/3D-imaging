@@ -11,6 +11,7 @@ LOW, HIGH = 25, 229                      # brightness range of the vendor's own 
 
 # (fringes across the picture, phase steps), coarse to fine.
 SCAN_COLUMNS = ((1, 4), (8, 4), (64, 8))       # same as the control panel's default fringe set
+SCAN_ROWS = ((1, 4), (8, 4), (64, 8))          # the same over the 720 rows, for horizontal stripes
 CALIBRATION_COLUMNS = ((1, 3), (8, 3), (64, 4))
 CALIBRATION_ROWS = ((1, 3), (6, 3), (36, 4))
 
@@ -47,6 +48,12 @@ def _fringes(axis, sets):
 def scan_cards():
     """18 cards: white, black, then vertical fringes 1 x 4, 8 x 4 and 64 x 8 steps."""
     return [flat(255), flat(0)] + _fringes("vertical", SCAN_COLUMNS)
+
+
+def scan_rows_cards():
+    """18 cards like the scan set, with horizontal fringes: for a light that sits beside the camera along its own
+    short side, as on a bar with one camera between two lights."""
+    return [flat(255), flat(0)] + _fringes("horizontal", SCAN_ROWS)
 
 
 def calibration_cards():
@@ -106,5 +113,5 @@ def fixed_picture(number):
     return picture
 
 
-SETS = {"scan": scan_cards, "calibration": calibration_cards, "ramp": ramp_cards, "lines": line_cards,
-        "factory": factory_cards}
+SETS = {"scan": scan_cards, "scan-rows": scan_rows_cards, "calibration": calibration_cards, "ramp": ramp_cards,
+        "lines": line_cards, "factory": factory_cards}

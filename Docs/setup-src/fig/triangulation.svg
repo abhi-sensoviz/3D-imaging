@@ -1,0 +1,24 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 457 561' width='457' height='561'><defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,1 L9,5 L0,9 z' fill='#6b6a66'/></marker><pattern id='hatch' width='7' height='7' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><line x1='0' y1='0' x2='0' y2='7' stroke='#b45309' stroke-width='1.6' opacity='0.55'/></pattern></defs><rect x='0' y='508.4' width='433.3' height='10' fill='#e7e5df'/>
+<line x1='0.0' y1='508.4' x2='433.3' y2='508.4' stroke='#1d1d1b' stroke-width='2' />
+<rect x='98.6' y='412.3' width='93.0' height='96.1' fill='#d6dae0' stroke='#1d1d1b' stroke-width='1.2'/>
+<line x1='108.5' y1='120.9' x2='157.5' y2='412.3' stroke='#2563eb' stroke-width='1.8' />
+<line x1='157.5' y1='412.3' x2='173.6' y2='508.4' stroke='#2563eb' stroke-width='1.4' stroke-dasharray='5 4' />
+<line x1='340.3' y1='120.9' x2='157.5' y2='412.3' stroke='#b45309' stroke-width='1.8' />
+<line x1='157.5' y1='412.3' x2='97.2' y2='508.4' stroke='#b45309' stroke-width='1.4' stroke-dasharray='5 4' />
+<circle cx='157.5' cy='412.3' r='4' fill='#1d1d1b'/>
+<text x='165.5' y='404.3' font-size='14' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>P</text>
+<rect x='88.3' y='31.6' width='40.5' height='58.6' rx='4.2' fill='#5b6470'/><rect x='94.5' y='90.2' width='27.9' height='30.7' rx='2.8' fill='#3f4652'/>
+<g transform='translate(340.3,120.9) rotate(21.00)'><rect x='-23.7' y='-92.1' width='47.4' height='78.1' rx='5.6' fill='#2b303a'/><rect x='-12.6' y='-16.7' width='25.1' height='16.7' rx='2.8' fill='#111827'/></g>
+<text x='78.5' y='90.9' font-size='13' text-anchor='end' fill='#2563eb' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>camera C</text>
+<text x='392.3' y='110.9' font-size='13' text-anchor='start' fill='#b45309' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>light L</text>
+<line x1='108.5' y1='120.9' x2='340.3' y2='120.9' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='224.4' y='112.9' font-size='15' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>X</text>
+<line x1='34.1' y1='120.9' x2='34.1' y2='508.4' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='25.1' y='314.7' font-size='15' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>H</text>
+<line x1='210.2' y1='412.3' x2='210.2' y2='508.4' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='219.2' y='465.4' font-size='15' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>h</text>
+<line x1='97.2' y1='532.4' x2='173.6' y2='532.4' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='135.4' y='552.4' font-size='15' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Δx</text>
+<text x='179.6' y='500.4' font-size='13' text-anchor='start' fill='#2563eb' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>x</text>
+<text x='417.8' y='350.3' font-size='15' text-anchor='end' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Δx = X · h / (H − h)</text>
+<text x='417.8' y='370.3' font-size='15' text-anchor='end' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>h = H · Δx / (X + Δx)</text></svg>

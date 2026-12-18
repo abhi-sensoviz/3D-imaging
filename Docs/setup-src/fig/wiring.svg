@@ -1,0 +1,57 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 700 345' width='700' height='345'><defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,1 L9,5 L0,9 z' fill='#6b6a66'/></marker><pattern id='hatch' width='7' height='7' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><line x1='0' y1='0' x2='0' y2='7' stroke='#b45309' stroke-width='1.6' opacity='0.55'/></pattern></defs><text x='20.0' y='22.0' font-size='13' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Fast scans only. The normal scan needs no wire.</text>
+<rect x='30' y='44' width='150' height='52' rx='7' fill='#2b303a'/>
+<text x='105.0' y='66.0' font-size='14' text-anchor='middle' fill='#ffffff' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Light 1</text>
+<text x='105.0' y='83.0' font-size='11' text-anchor='middle' fill='#cbd5e1' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>trigger out (J5)</text>
+<line x1='180.0' y1='62.0' x2='262.0' y2='62.0' stroke='#1d1d1b' stroke-width='1.6' />
+<polygon points='262.0,52.0 262.0,72.0 282.0,62.0' fill='#1d1d1b' fill-opacity='1.0' stroke='#1d1d1b' stroke-width='1'/>
+<line x1='283.0' y1='51.0' x2='283.0' y2='73.0' stroke='#1d1d1b' stroke-width='2.2' />
+<line x1='283.0' y1='62.0' x2='380.0' y2='62.0' stroke='#1d1d1b' stroke-width='1.6' />
+<line x1='180.0' y1='82.0' x2='420.0' y2='82.0' stroke='#1d1d1b' stroke-width='1.2' stroke-dasharray='6 3' />
+<circle cx='380' cy='62' r='3' fill='#1d1d1b'/>
+<circle cx='420' cy='82' r='3' fill='#1d1d1b'/>
+<rect x='30' y='124' width='150' height='52' rx='7' fill='#2b303a'/>
+<text x='105.0' y='146.0' font-size='14' text-anchor='middle' fill='#ffffff' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Light 2</text>
+<text x='105.0' y='163.0' font-size='11' text-anchor='middle' fill='#cbd5e1' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>trigger out (J5)</text>
+<line x1='180.0' y1='142.0' x2='262.0' y2='142.0' stroke='#1d1d1b' stroke-width='1.6' />
+<polygon points='262.0,132.0 262.0,152.0 282.0,142.0' fill='#1d1d1b' fill-opacity='1.0' stroke='#1d1d1b' stroke-width='1'/>
+<line x1='283.0' y1='131.0' x2='283.0' y2='153.0' stroke='#1d1d1b' stroke-width='2.2' />
+<line x1='283.0' y1='142.0' x2='380.0' y2='142.0' stroke='#1d1d1b' stroke-width='1.6' />
+<line x1='180.0' y1='162.0' x2='420.0' y2='162.0' stroke='#1d1d1b' stroke-width='1.2' stroke-dasharray='6 3' />
+<circle cx='380' cy='142' r='3' fill='#1d1d1b'/>
+<circle cx='420' cy='162' r='3' fill='#1d1d1b'/>
+<rect x='30' y='204' width='150' height='52' rx='7' fill='#eef0f3' stroke="#9aa3ad" stroke-dasharray='5 4'/>
+<text x='105.0' y='226.0' font-size='14' text-anchor='middle' fill='#6b6a66' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Light 3</text>
+<text x='105.0' y='243.0' font-size='11' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>trigger out (J5)</text>
+<line x1='180.0' y1='222.0' x2='262.0' y2='222.0' stroke='#9aa3ad' stroke-width='1.6' />
+<polygon points='262.0,212.0 262.0,232.0 282.0,222.0' fill='#9aa3ad' fill-opacity='1.0' stroke='#9aa3ad' stroke-width='1'/>
+<line x1='283.0' y1='211.0' x2='283.0' y2='233.0' stroke='#9aa3ad' stroke-width='2.2' />
+<line x1='283.0' y1='222.0' x2='380.0' y2='222.0' stroke='#9aa3ad' stroke-width='1.6' />
+<line x1='180.0' y1='242.0' x2='420.0' y2='242.0' stroke='#9aa3ad' stroke-width='1.2' stroke-dasharray='6 3' />
+<circle cx='380' cy='222' r='3' fill='#1d1d1b'/>
+<circle cx='420' cy='242' r='3' fill='#1d1d1b'/>
+<rect x='30' y='284' width='150' height='52' rx='7' fill='#eef0f3' stroke="#9aa3ad" stroke-dasharray='5 4'/>
+<text x='105.0' y='306.0' font-size='14' text-anchor='middle' fill='#6b6a66' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Light 4</text>
+<text x='105.0' y='323.0' font-size='11' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>trigger out (J5)</text>
+<line x1='180.0' y1='302.0' x2='262.0' y2='302.0' stroke='#9aa3ad' stroke-width='1.6' />
+<polygon points='262.0,292.0 262.0,312.0 282.0,302.0' fill='#9aa3ad' fill-opacity='1.0' stroke='#9aa3ad' stroke-width='1'/>
+<line x1='283.0' y1='291.0' x2='283.0' y2='313.0' stroke='#9aa3ad' stroke-width='2.2' />
+<line x1='283.0' y1='302.0' x2='380.0' y2='302.0' stroke='#9aa3ad' stroke-width='1.6' />
+<line x1='180.0' y1='322.0' x2='420.0' y2='322.0' stroke='#9aa3ad' stroke-width='1.2' stroke-dasharray='6 3' />
+<circle cx='380' cy='302' r='3' fill='#1d1d1b'/>
+<circle cx='420' cy='322' r='3' fill='#1d1d1b'/>
+<line x1='380.0' y1='62.0' x2='380.0' y2='302.0' stroke='#1d1d1b' stroke-width='1.6' />
+<line x1='420.0' y1='82.0' x2='420.0' y2='322.0' stroke='#1d1d1b' stroke-width='1.2' stroke-dasharray='6 3' />
+<line x1='380.0' y1='62.0' x2='520.0' y2='62.0' stroke='#1d1d1b' stroke-width='1.6' />
+<line x1='420.0' y1='82.0' x2='520.0' y2='82.0' stroke='#1d1d1b' stroke-width='1.2' stroke-dasharray='6 3' />
+<rect x='520' y='30' width='160' height='92' rx='7' fill='#5b6470'/>
+<text x='600.0' y='52.0' font-size='14' text-anchor='middle' fill='#ffffff' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Camera</text>
+<text x='532.0' y='66.0' font-size='11' text-anchor='start' fill='#e5e7eb' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Line 1 in (+)</text>
+<text x='532.0' y='86.0' font-size='11' text-anchor='start' fill='#e5e7eb' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>I/O ground (−)</text>
+<text x='600.0' y='110.0' font-size='11' text-anchor='middle' fill='#cbd5e1' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>6-pin I/O plug</text>
+<text x='222.0' y='42.0' font-size='11' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Schottky diode</text>
+<text x='300.0' y='184.0' font-size='11' text-anchor='middle' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>ground</text>
+<text x='520.0' y='220.0' font-size='12' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Only one light plays at a time:</text>
+<text x='520.0' y='238.0' font-size='12' text-anchor='start' fill='#1d1d1b' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>the diodes let each one reach</text>
+<text x='520.0' y='256.0' font-size='12' text-anchor='start' fill='#1d1d1b' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>the camera, and keep them from</text>
+<text x='520.0' y='274.0' font-size='12' text-anchor='start' fill='#1d1d1b' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>pushing into each other.</text>
+<text x='520.0' y='316.0' font-size='12' text-anchor='start' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>Lights 3 and 4: the same, later.</text></svg>

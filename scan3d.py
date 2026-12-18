@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Turn photographs of the projected fringes into 3D points, with one or two cameras.
+"""Turn photographs of the projected fringes into 3D points: one light with one or two cameras, or one camera with
+several lights.
 
     python scan3d.py calibrate calib_folder --board 11x8 --square 15
     python scan3d.py scan scan_folder --out part.ply --depth part.tiff --stl part.stl
 
 calib_folder holds one sub-folder per board position, with the 21 images of the "calibration"
 pattern set. scan_folder holds the 18 images of the "scan" set. With two cameras, the images are
-in a "left" and a "right" folder inside these. Images are read in name order (00.png, 01.png, ...)
-and must be in the order the cards were shown.
+in a "left" and a "right" folder inside these. With one camera and several lights, they are in the folders
+"light1", "light2" ..., one per light, and each light shows the scan set with the stripes that suit it ("scan" or
+"scan-rows", see stripes_for). Images are read in name order (00.png, 01.png, ...) and must be in the order the
+cards were shown.
 
-Distances are in the unit used for --square (millimetres here). In the result, 0, 0, 0 is the
-projector lens, X points right, Y down and Z away from the projector.
+Distances are in the unit used for --square (millimetres here). With one light, 0, 0, 0 is the projector lens in the
+result, X points right, Y down and Z away from the projector. With several lights, the same holds for the camera.
 """
 import argparse
 import glob
@@ -19,10 +22,11 @@ import os
 import cv2
 import numpy as np
 
-from patterns import CALIBRATION_COLUMNS, CALIBRATION_ROWS, HEIGHT, SCAN_COLUMNS, WIDTH
+from patterns import CALIBRATION_COLUMNS, CALIBRATION_ROWS, HEIGHT, SCAN_COLUMNS, SCAN_ROWS, WIDTH
 
 TWO_PI = 2 * np.pi
 CAMERAS = ("left", "right")
+LIGHTS = ("light1", "light2", "light3", "light4")   # the folders of the pictures taken with each light
 ENOUGH_PIXELS = 8e6                                  # larger pictures are made smaller: the light has only 0.9 million
 
 
@@ -39,6 +43,23 @@ def views(folder):
     """Camera number and image folder: 0 is folder/left, 1 is folder/right. With one camera, the folder itself."""
     paths = [(k, os.path.join(folder, side)) for k, side in enumerate(CAMERAS)]
     return [(k, path) for k, path in paths if os.path.isdir(path)] or [(0, folder)]
+
+
+def light_views(folder):
+    """Light number (from 0) and image folder, for the pictures one camera took with each of several lights."""
+    paths = [(k, os.path.join(folder, name)) for k, name in enumerate(LIGHTS)]
+    return [(k, path) for k, path in paths if os.path.isdir(path)]
+
+
+def with_lights(cal):
+    """True if the calibration is for one camera and several lights."""
+    return "KL0" in cal
+
+
+def stripes_for(cal, light):
+    """"columns" (vertical stripes, the "scan" set) or "rows" (horizontal stripes, the "scan-rows" set): the stripes
+    that a light must show for a scan. With one light, always columns."""
+    return str(cal[f"axisL{light}"]) if with_lights(cal) else "columns"
 
 
 def load_images(folder, count):
@@ -163,16 +184,57 @@ def find_board(folder, cols, rows, min_contrast=4.0):
     return corners, projected, images[0].shape[::-1]
 
 
+def board_points(cols, rows, square):
+    """The inner corners of the board on the board itself, in its plane Z = 0."""
+    board = np.zeros((cols * rows, 3), np.float32)
+    board[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * square
+    return board
+
+
+def fit_lens(board, points, size):
+    """One device from the board corners it saw in every position: total error, focal length and centre (K),
+    distortion, and the error of every position."""
+    pairs = [(board[g], q[g].astype(np.float32)) for q in points for g in [np.isfinite(q).all(1)]]
+    result = cv2.calibrateCameraExtended(*zip(*pairs), size, None, None, flags=cv2.CALIB_FIX_K3)
+    return result[0], result[1], result[2], result[-1].ravel()
+
+
+def fit_place(board, a, b, pairs, size):
+    """Rotation and shift from device a to device b (from fit_lens), and the error. pairs: corners in a, the same
+    corners in b. size: the picture size of a.
+
+    OpenCV's fit can run away from where it starts and end far off (an error of 100 pixels and more), although every
+    board position on its own gives the right place. Then it is done once more the other way round, from b to a,
+    which starts from other numbers, and the better of the two is kept."""
+    sets = [(board[g], x[g].astype(np.float32), y[g].astype(np.float32))
+            for x, y in pairs for g in [np.isfinite(x).all(1) & np.isfinite(y).all(1)]]
+    points, seen_a, seen_b = zip(*sets)
+    result = cv2.stereoCalibrate(points, seen_a, seen_b, a[1], a[2], b[1], b[2], size, flags=cv2.CALIB_FIX_INTRINSIC)
+    R, T, error = result[5], result[6], result[0]
+    if error > 2 * max(a[0], b[0]) + 0.5:
+        # the size only starts lenses that are not fixed, so it does not matter that it is the size of a
+        back = cv2.stereoCalibrate(points, seen_b, seen_a, b[1], b[2], a[1], a[2], size, flags=cv2.CALIB_FIX_INTRINSIC)
+        if back[0] < error:
+            R, T, error = back[5].T, -back[5].T @ back[6], back[0]
+    return R, T, error
+
+
+def board_folders(folder, leave_out=()):
+    return sorted(d for d in glob.glob(os.path.join(glob.escape(folder), "*"))
+                  if os.path.isdir(d) and os.path.basename(d) not in leave_out)
+
+
 def calibrate(folder, cols, rows, square, say=print, boards=None, leave_out=()):
     """Everything about the lenses and where the devices are, from 5 or more board positions.
 
     say: gets a line of text now and then. boards: a dictionary that keeps the boards found in each
-    folder, so that they need not be searched again. leave_out: names of positions that must not be used."""
+    folder, so that they need not be searched again. leave_out: names of positions that must not be used.
+    Positions with folders light1, light2 ... are from one camera and several lights: see calibrate_lights."""
+    if any(light_views(position) for position in board_folders(folder, leave_out)):
+        return calibrate_lights(folder, cols, rows, square, say, boards, leave_out)
     boards = {} if boards is None else boards
-    board = np.zeros((cols * rows, 3), np.float32)
-    board[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * square
-    positions = sorted(d for d in glob.glob(os.path.join(glob.escape(folder), "*"))
-                       if os.path.isdir(d) and os.path.basename(d) not in leave_out)
+    board = board_points(cols, rows, square)
+    positions = board_folders(folder, leave_out)
     found = {}                                       # (camera, position): corners in camera, in projector, image size
     for p, position in enumerate(positions):
         say(f"  position {p + 1} of {len(positions)}")
@@ -210,17 +272,10 @@ def calibrate(folder, cols, rows, square, say=print, boards=None, leave_out=()):
                 found[k, p] = corners[::-1].copy(), projected[::-1].copy(), size
 
     def lens(points, size):
-        """One device: total error, focal length and centre, distortion, error of every position."""
-        pairs = [(board[g], q[g].astype(np.float32)) for q in points for g in [np.isfinite(q).all(1)]]
-        result = cv2.calibrateCameraExtended(*zip(*pairs), size, None, None, flags=cv2.CALIB_FIX_K3)
-        return result[0], result[1], result[2], result[-1].ravel()
+        return fit_lens(board, points, size)
 
     def place(a, b, pairs):
-        """Rotation and shift from device a to device b, and the error. pairs: corners in a, the same corners in b."""
-        sets = [(board[g], x[g].astype(np.float32), y[g].astype(np.float32))
-                for x, y in pairs for g in [np.isfinite(x).all(1) & np.isfinite(y).all(1)]]
-        result = cv2.stereoCalibrate(*zip(*sets), a[1], a[2], b[1], b[2], image_size, flags=cv2.CALIB_FIX_INTRINSIC)
-        return result[5], result[6], result[0]
+        return fit_place(board, a, b, pairs, image_size)
 
     errors, left_out = {}, set()
     for attempt in range(2):                         # the second time without the worst positions
@@ -263,8 +318,127 @@ def calibrate(folder, cols, rows, square, say=print, boards=None, leave_out=()):
     return cal
 
 
+def calibrate_lights(folder, cols, rows, square, say=print, boards=None, leave_out=()):
+    """One camera and several lights: the lenses of all of them, and where each light is, seen from the camera.
+
+    In every board position the camera photographs the calibration set once with each light (the folders light1,
+    light2 ... of the position). The camera's lens comes from the board corners in its pictures, each light's lens
+    from the same corners as that light lit them, and each light's place from both. Arguments as for calibrate."""
+    boards = {} if boards is None else boards
+    board = board_points(cols, rows, square)
+    positions = board_folders(folder, leave_out)
+    found = {}                                       # (light, position): corners in the camera, in the light, size
+    for p, position in enumerate(positions):
+        say(f"  position {p + 1} of {len(positions)}")
+        for j, view in light_views(position):
+            try:
+                found[j, p] = boards[view, cols, rows] = boards.get((view, cols, rows)) or find_board(view, cols, rows)
+            except (NoBoard, SystemExit) as problem:
+                say(f"  {view}: {problem}, skipped")
+    say("  calculating")
+    count = max((len(light_views(position)) for position in positions), default=0)
+
+    def usable(keys, light):
+        return sum(j == light for j, _ in keys)
+
+    def enough(keys):
+        return count > 0 and all(usable(keys, k) >= 5 for k in range(count))
+
+    if not enough(found):
+        short = next((k for k in range(count) if usable(found, k) < 5), 0)
+        raise SystemExit(f"need at least 5 usable board positions for every light, but light {short + 1} has "
+                         f"{usable(found, short)}. Each light must light all of the board that the camera sees "
+                         "(10 to 20 positions are better)")
+    sizes = {size for *_, size in found.values()}
+    if len(sizes) > 1:
+        raise SystemExit("all images must have the same size")
+    image_size, = sizes
+
+    mirrored = {}                                    # see calibrate: a mirrored picture turns the corner grid inside out
+    for k in range(count):
+        turns = []
+        for (j, _), (corners, projected, _) in found.items():
+            if j == k:
+                good = np.isfinite(projected).all(1)
+                turns.append(np.linalg.det(cv2.findHomography(corners[good], projected[good])[0][:2, :2]))
+        mirrored[k] = bool(np.median(turns) < 0)
+    for (j, p), (corners, projected, size) in list(found.items()):
+        if mirrored[j]:                              # in a copy, because `boards` keeps the original
+            found[j, p] = corners, projected * (-1, 1) + (WIDTH - 1, 0), size
+
+    errors, left_out = {}, set()
+    for attempt in range(2):                         # the second time without the worst positions
+        keys = sorted(found)
+        first = {}                                   # the camera's own corners of each position: those of its first light
+        for j, p in keys:
+            first.setdefault(p, (j, p))
+        shown = sorted(first.values(), key=lambda key: key[1])
+        camera = fit_lens(board, [found[key][0] for key in shown], image_size)
+        camera_error = dict(zip((p for _, p in shown), camera[3]))
+        devices, worst = {}, {}
+        for k in range(count):
+            mine = [key for key in keys if key[0] == k]
+            devices[k] = fit_lens(board, [found[key][1] for key in mine], (WIDTH, HEIGHT))
+            for key, error in zip(mine, devices[k][3]):
+                worst[key] = max(error, camera_error[key[1]])
+        errors.update(worst)
+        bad = [key for key, error in worst.items() if error > 2.5 * np.median(list(worst.values()))]
+        if attempt or not bad or not enough(set(keys) - set(bad)):
+            break
+        for j, p in bad:
+            say(f"  {dict(light_views(positions[p]))[j]}: large error, left out")
+            del found[j, p]
+            left_out.add(p)
+
+    cal = dict(layout="lights", lights=count, K0=camera[1], d0=camera[2], error0=camera[0], positions0=len(first),
+               size=np.array(image_size), mirrored=False)
+    cal["places"] = np.array([os.path.basename(position) for position in positions])
+    cal["place_errors"] = np.array([max((e for (_, q), e in errors.items() if q == p), default=np.nan)
+                                    for p in range(len(positions))])
+    cal["place_left_out"] = np.array([p in left_out for p in range(len(positions))])
+    fits = []
+    for k in range(count):
+        mine = [key for key in keys if key[0] == k]
+        R, T, fit = fit_place(board, camera, devices[k], [found[key][:2] for key in mine], image_size)
+        fits.append(fit)
+        cal.update({f"KL{k}": devices[k][1], f"dL{k}": devices[k][2], f"RL{k}": R, f"TL{k}": T,
+                    f"errorL{k}": devices[k][0], f"positionsL{k}": len(mine), f"mirroredL{k}": mirrored[k],
+                    f"axisL{k}": stripe_axis(devices[k][1], T)})
+    cal["error"] = max(float(cal[f"errorL{k}"]) for k in range(count))       # the worst light, as with one light
+    cal["error_together"] = max(fits)
+    if cal["error_together"] > 2:
+        raise SystemExit(f"the positions do not fit together (error {cal['error_together']:.1f} pixels). Is the board bent? "
+                         "Glue it flat on glass or a tile and prop it on blocks. Or did the camera or a light move? Remove "
+                         "all positions and take new ones")
+    return cal
+
+
+def stripe_axis(Kp, T):
+    """The stripes a light must show so that the camera sees them move with depth: "columns" (vertical stripes) or
+    "rows" (horizontal stripes). T: the camera's place as seen from the light.
+
+    A point in the light's picture is seen by the camera somewhere on one line of the light's picture: the line
+    through the camera's own image in that picture (the epipole, Kp T) and the point. Depth moves the point along
+    this line, so the stripes must change along it: columns if the line runs more across the picture than up and
+    down (this is taken in the middle of the picture), rows if not."""
+    epipole = np.asarray(Kp, np.float64) @ np.asarray(T, np.float64).ravel()
+    a, b, _ = np.cross(epipole, [WIDTH / 2, HEIGHT / 2, 1.0])     # the line a x + b y + c = 0 through both
+    return "columns" if abs(b) > abs(a) else "rows"
+
+
 def describe(cal):
     """The calibration in words, one line per device."""
+    if with_lights(cal):
+        lines = [f"camera: lens error {float(cal['error0']):.3f} px, {int(cal['positions0'])} board positions"]
+        for k in range(int(cal["lights"])):
+            turned = np.degrees(np.arccos(np.clip(cal[f"RL{k}"][2, 2], -1, 1)))
+            lines.append(f"light {k + 1}: lens error {float(cal[f'errorL{k}']):.3f} px, {int(cal[f'positionsL{k}'])} board "
+                         f"positions, {np.linalg.norm(cal[f'TL{k}']):.1f} from the camera, turned {turned:.1f} degrees, "
+                         f"{'vertical' if stripes_for(cal, k) == 'columns' else 'horizontal'} stripes"
+                         + (", picture is mirrored" if bool(cal[f"mirroredL{k}"]) else ""))
+        if cal.get("error_together", 0) > 0.5:
+            lines.append(f"all positions together: error {cal['error_together']:.2f} px. Below 0.5 is good")
+        return lines
     cameras = [c for c in (0, 1) if f"K{c}" in cal]
     lines = [f"projector: lens error {cal['error']:.3f} px" + (", picture is mirrored" if cal["mirrored"] else "")]
     for c in cameras:
@@ -284,22 +458,33 @@ NO_FIT = ("the left and right pictures do not fit together. Are the cameras swap
           "calibration?")
 
 
-def camera_and_projector(column, mask, cal, k):
-    """Cut each pixel's line of sight with the sheet of light from its projector column."""
-    K, d, Kp, dp, R, T = (np.asarray(cal[n], np.float64) for n in (f"K{k}", f"d{k}", "Kp", "dp", f"R{k}", f"T{k}"))
+def camera_and_light(coordinate, axis, mask, K, d, Kp, dp, R, T):
+    """Cut each camera pixel's line of sight with the sheet of light from the light's column (axis "columns") or row
+    ("rows") that lit it. R, T: from camera to light coordinates. Returns the points in camera coordinates and their
+    pixels (v, u)."""
+    K, d, Kp, dp, R, T = (np.asarray(a, np.float64) for a in (K, d, Kp, dp, R, T))
     v, u = np.nonzero(mask)
     pixels = np.stack([u, v], 1).astype(np.float64)[:, None]
     rays = np.hstack([cv2.undistortPoints(pixels, K, d)[:, 0], np.ones((len(u), 1))])
     P = Kp @ np.hstack([R, T.reshape(3, 1)])
-    measured = column[mask].astype(np.float64)
+    along = 0 if axis == "columns" else 1            # x or y in the light's picture
+    measured = coordinate[mask].astype(np.float64)
     ideal = measured.copy()
     for _ in range(4):                               # repeat to allow for projector lens distortion
-        plane = P[0] - ideal[:, None] * P[2]
+        plane = P[along] - ideal[:, None] * P[2]
         points = rays * (-plane[:, 3] / np.sum(plane[:, :3] * rays, 1))[:, None]
-        row = cv2.projectPoints(points, cv2.Rodrigues(R)[0], T, Kp, dp)[0][:, 0, 1]
-        ideal = cv2.undistortPoints(np.stack([measured, row], 1)[:, None], Kp, dp, P=Kp)[:, 0, 0]
+        other = cv2.projectPoints(points, cv2.Rodrigues(R)[0], T, Kp, dp)[0][:, 0, 1 - along]
+        both = np.stack([measured, other] if along == 0 else [other, measured], 1)
+        ideal = cv2.undistortPoints(both[:, None], Kp, dp, P=Kp)[:, 0, along]
     good = supported(points[:, 2], (v, u), mask.shape, K[0, 0])
-    return points[good] @ R.T + T.ravel(), (v[good], u[good])
+    return points[good], (v[good], u[good])
+
+
+def camera_and_projector(column, mask, cal, k):
+    """Cut each pixel's line of sight with the sheet of light from its projector column. In projector coordinates."""
+    K, d, Kp, dp, R, T = (np.asarray(cal[n], np.float64) for n in (f"K{k}", f"d{k}", "Kp", "dp", f"R{k}", f"T{k}"))
+    points, where = camera_and_light(column, "columns", mask, K, d, Kp, dp, R, T)
+    return points @ R.T + T.ravel(), where
 
 
 def camera_and_camera(columns, masks, white, cal):
@@ -356,24 +541,39 @@ def supported(depth, where, shape, focal, limit=4.0):
     return (np.sum(near < limit * z / focal, axis=0) >= 4)[where]
 
 
+def grid(cal):
+    """The device whose pixels the surface follows, and from which the depth picture is seen: the light if there is
+    one light, the camera if there are several lights. Its lens (K, distortion) and picture size (width, height)."""
+    if with_lights(cal):
+        width, height = (int(v) for v in cal["size"])
+        return np.asarray(cal["K0"], np.float64), np.asarray(cal["d0"], np.float64), width, height
+    return cal["Kp"], cal["dp"], WIDTH, HEIGHT
+
+
 def projector_pixel(points, cal):
-    """Number of the projector pixel that lights each point."""
-    uv = cv2.projectPoints(points, np.zeros(3), np.zeros(3), cal["Kp"], cal["dp"])[0][:, 0]
-    u, v = np.clip(np.round(uv).astype(int), 0, [WIDTH - 1, HEIGHT - 1]).T
-    return v * WIDTH + u
+    """Number of the pixel of the device of grid() (usually the projector) that each point lies in."""
+    K, d, width, height = grid(cal)
+    uv = cv2.projectPoints(points, np.zeros(3), np.zeros(3), K, d)[0][:, 0]
+    u, v = np.clip(np.round(uv).astype(int), 0, [width - 1, height - 1]).T
+    return v * width + u
 
 
 def depth_image(points, cal):
-    """Distance Z for every projector pixel: a 1280 x 720 picture, NaN where nothing was measured."""
+    """Distance Z for every pixel of the device of grid(): with one light a 1280 x 720 picture seen from it, NaN
+    where nothing was measured."""
+    _, _, width, height = grid(cal)
     pixel = projector_pixel(points, cal)
-    count = np.bincount(pixel, minlength=WIDTH * HEIGHT)
-    total = np.bincount(pixel, points[:, 2], WIDTH * HEIGHT)
-    return np.where(count > 0, total / np.maximum(count, 1), np.nan).reshape(HEIGHT, WIDTH).astype(np.float32)
+    count = np.bincount(pixel, minlength=width * height)
+    total = np.bincount(pixel, points[:, 2], width * height)
+    return np.where(count > 0, total / np.maximum(count, 1), np.nan).reshape(height, width).astype(np.float32)
 
 
 def scan(folder, cal, min_contrast=6.0):
     """Points in projector coordinates, their brightness, and facts: how many points come from which camera,
-    and with two cameras the check value, by which the two ways to measure differ."""
+    and with two cameras the check value, by which the two ways to measure differ. With several lights, see
+    scan_lights."""
+    if with_lights(cal):
+        return scan_lights(folder, cal, min_contrast)
     columns, masks, whites, clouds, facts = [], [], [], [], {}
     if "K1" in cal and views(folder) == [(0, folder)]:
         print("  no left or right folder here: using the calibration of the left camera")
@@ -418,23 +618,90 @@ def scan(folder, cal, min_contrast=6.0):
     return points, np.clip(grey, 0, 255).astype(np.uint8), facts
 
 
+AGREE = 2.0              # two lights measure the same surface if they differ by less than this many pixel widths
+
+
+def scan_lights(folder, cal, min_contrast=6.0):
+    """One camera and several lights: points in camera coordinates, one per camera pixel, their brightness, and facts.
+
+    Each light gives a depth for the camera pixels it lights (its pictures are in folder/light1 ...). Where several
+    lights measured a pixel, the one with the strongest stripes is trusted most: the others count if they agree with
+    it within AGREE pixel widths, and the depths that count are averaged, weighted by their stripe strength. A light
+    that disagrees saw something else there, for example the edge of a shadow or a mirror image. facts: "points",
+    how many pixels several lights agree on and how many only light 1, light 2 ... measured; "check", by how much the
+    lights differ where two or more measured (median, mm), and "too_high" if that is too much."""
+    lights = int(cal["lights"])
+    width, height = (int(v) for v in cal["size"])
+    K, d = (np.asarray(cal[n], np.float64) for n in ("K0", "d0"))
+    depth = np.full((lights, height, width), np.nan, np.float32)
+    strength = np.zeros((lights, height, width), np.float32)
+    whites = []
+    for k in range(lights):
+        view, name = os.path.join(folder, LIGHTS[k]), f"light {k + 1}: "
+        if not os.path.isdir(view):
+            raise SystemExit(f"{view}: missing. Every light must have its pictures")
+        axis = stripes_for(cal, k)
+        sets, length = (SCAN_COLUMNS, WIDTH) if axis == "columns" else (SCAN_ROWS, HEIGHT)
+        images = load_images(view, 2 + sum(s for _, s in sets))
+        white, black = images[0], images[1]
+        if (width, height) != white.shape[::-1]:
+            raise SystemExit("scan images ({} × {}) and calibration images ({} × {}) have different sizes"
+                             .format(*white.shape[::-1], width, height))
+        coordinate, contrast = projector_coordinate(images[2:], sets, length)
+        if axis == "columns" and bool(cal[f"mirroredL{k}"]):
+            coordinate = WIDTH - 1 - coordinate
+        mask = readable(contrast, images[2:], min_contrast) & (white - black >= 2 * min_contrast)
+        whites.append(white)
+        if not mask.any():                           # this light may light nothing of what the camera sees
+            continue
+        if np.mean((black - np.min(images[2:], axis=0))[mask] > min_contrast) > 0.1:
+            raise WrongCards(f"{name}the second picture is not black. Is the scan set in this light?")
+        points, (v, u) = camera_and_light(coordinate, axis, mask, K, d, *(cal[f"{n}L{k}"] for n in ("K", "d", "R", "T")))
+        depth[k, v, u] = points[:, 2]
+        strength[k, v, u] = contrast[v, u]
+    measured = np.isfinite(depth)
+    if not measured.any():
+        raise SystemExit("no readable stripes. The pictures are too dark, too bright or not sharp")
+    best = np.argmax(np.where(measured, strength, -1.0), axis=0)        # the strongest stripes of each pixel
+    trusted = np.take_along_axis(depth, best[None], 0)[0]
+    agree = measured & (np.abs(depth - trusted) <= AGREE * trusted / K[0, 0])
+    weight = np.where(agree, strength, 0.0)
+    total = weight.sum(0)
+    has = total > 0
+    z = (np.where(agree, depth, 0.0) * weight).sum(0)[has] / total[has]
+    v, u = np.nonzero(has)
+    rays = cv2.undistortPoints(np.stack([u, v], 1).astype(np.float64)[:, None], K, d)[:, 0]
+    points = np.hstack([rays * z[:, None], z[:, None]])
+    grey = np.mean(whites, axis=0)[v, u]
+    agreeing = agree.sum(0)
+    facts = {"points": [int(np.sum(agreeing >= 2))] + [int(np.sum((agreeing == 1) & agree[k])) for k in range(lights)]}
+    several = measured.sum(0) >= 2
+    if several.any():
+        spread = np.nanmax(depth[:, several], axis=0) - np.nanmin(depth[:, several], axis=0)
+        facts["check"] = float(np.median(spread))
+        facts["too_high"] = facts["check"] > np.median(z) / 1500        # 0.17 mm at 250 mm
+    return points.astype(np.float32), np.clip(grey, 0, 255).astype(np.uint8), facts
+
+
 # ---------- surface and size ----------
 def surface(points, grey, cal, limit=4.0):
     """Join the points to a surface: corners, their brightness, and triangles (three corner numbers each).
 
-    Every projector pixel gives one corner. Neighbours are joined if their depths differ by less than
-    `limit` pixel widths, so there is no wall where the projector saw none."""
-    pixel, n = projector_pixel(points, cal), WIDTH * HEIGHT
+    Every pixel of the device of grid() (the projector, or with several lights the camera) gives one corner.
+    Neighbours are joined if their depths differ by less than `limit` pixel widths, so there is no wall where that
+    device saw none."""
+    K, _, width, height = grid(cal)
+    pixel, n = projector_pixel(points, cal), width * height
     count = np.bincount(pixel, minlength=n)
     used = count > 0
     corners = np.stack([np.bincount(pixel, points[:, k], n)[used] / count[used] for k in range(3)], 1)
     shade = np.bincount(pixel, grey, n)[used] / count[used]
-    number = np.where(used, np.cumsum(used) - 1, -1).reshape(HEIGHT, WIDTH)
+    number = np.where(used, np.cumsum(used) - 1, -1).reshape(height, width)
     a, b, c, d = (x.ravel() for x in (number[:-1, :-1], number[:-1, 1:], number[1:, 1:], number[1:, :-1]))
     faces = np.concatenate([np.stack([a, d, b], 1), np.stack([b, d, c], 1)])     # seen from the projector side
     faces = faces[(faces >= 0).all(1)]
     z = corners[:, 2][faces]
-    faces = faces[np.ptp(z, axis=1) < limit * z.min(1) / cal["Kp"][0, 0]]
+    faces = faces[np.ptp(z, axis=1) < limit * z.min(1) / K[0, 0]]
     return corners.astype(np.float32), shade.astype(np.uint8), faces.astype(np.uint32)
 
 
@@ -587,7 +854,8 @@ def main():
     s = sub.add_parser("scan")
     s.add_argument("folder")
     s.add_argument("--out", default="scan.ply", help="point cloud to write")
-    s.add_argument("--depth", help="also write a depth picture (32-bit TIFF, seen from the projector)")
+    s.add_argument("--depth", help="also write a depth picture (32-bit TIFF, seen from the projector, or from the "
+                                   "camera with several lights)")
     s.add_argument("--stl", help="also write the surface for CAD or 3D printing, with the table at Z = 0")
     for p in (c, s):
         p.add_argument("--calibration", default="calibration.npz")
@@ -606,6 +874,10 @@ def main():
         if "check" in facts:
             print(f"  check: the two ways to measure differ by {facts['check']:.3f}. "
                   "If this grows, something has moved: calibrate again")
+        if with_lights(cal):
+            print("  points: {} that several lights agree on, ".format(facts["points"][0])
+                  + ", ".join(f"{n} from light {k + 1} only" for k, n in enumerate(facts["points"][1:])))
+        elif "check" in facts:
             print("  points: {} from both cameras, {} from the left only, {} from the right only".format(
                 *facts["points"]))
         save_ply(a.out, points, grey)

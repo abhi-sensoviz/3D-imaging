@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3D Scanner – 1 camera, 2 or 4 lights: setup and maths</title>
+<style>
+@page {
+  size: A4;
+  margin: 15mm 15mm 17mm 15mm;
+  @bottom-left { content: "3D Scanner · 1 camera, 2 or 4 lights · setup and maths"; font: 7.5pt "Ubuntu Sans", sans-serif; color: #8a8f98; }
+  @bottom-right { content: counter(page); font: 8pt "Ubuntu Sans", sans-serif; color: #8a8f98; }
+}
+@page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif; font-size: 9.8pt; line-height: 1.45; color: #1f2328;
+       font-variant-ligatures: none; counter-reset: fig; }
+p { margin: 0 0 5pt; }
+h1, h2, h3 { color: #0f172a; line-height: 1.2; break-after: avoid; }
+h1 { break-before: page; font-size: 21pt; margin: 0 0 4pt; padding-bottom: 6pt; border-bottom: 3px solid #2563eb; }
+h1 .n { display: inline-block; min-width: 26pt; color: #2563eb; }
+.lead { font-size: 10.8pt; color: #334155; margin: 6pt 0 10pt; }
+h2 { font-size: 13pt; margin: 15pt 0 5pt; }
+h2 .n { color: #2563eb; margin-right: 4pt; }
+h3 { font-size: 10.6pt; margin: 10pt 0 3pt; }
+ul, ol { margin: 0 0 6pt; padding-left: 16pt; }
+li { margin: 0 0 2.5pt; }
+code { font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace; font-size: 9pt; background: #f1f5f9; padding: 0 2.5pt; border-radius: 3px; }
+.b { display: inline-block; font-weight: 600; font-size: 9pt; line-height: 1.25; padding: 0.5pt 4pt; border-radius: 4px;
+     background: #e8efff; border: 1px solid #bcd0fb; color: #1e3a8a; white-space: nowrap; }
+.m { color: #374151; background: #f3f4f6; border-radius: 3px; padding: 0 1.5pt; font-style: italic; }
+.box { border-radius: 7px; padding: 7pt 10pt 4pt; margin: 8pt 0; break-inside: avoid; }
+.box > .t { font-weight: 700; margin-bottom: 2pt; }
+.rig { background: #eef4ff; border-left: 4px solid #2563eb; }
+.rig > .t { color: #1d4ed8; }
+.tip { background: #effaf3; border-left: 4px solid #16a34a; }
+.tip > .t { color: #15803d; }
+.warn { background: #fff7e6; border-left: 4px solid #f59e0b; }
+.warn > .t { color: #b45309; }
+figure { margin: 8pt 0 10pt; break-inside: avoid; counter-increment: fig; }
+figure img { display: block; width: 100%; }
+figure img.mid { width: 72%; margin: 0 auto; }
+figure img.small { width: 55%; margin: 0 auto; }
+figure img.narrow { width: 58%; margin: 0 auto; }
+figure img.most { width: 82%; margin: 0 auto; }
+figure img.part { width: 80%; }
+table.keep { break-inside: avoid; }
+table.nowrap td { white-space: nowrap; }
+figure .shot { border: 1px solid #cbd5e1; border-radius: 6px; }
+figcaption { font-size: 8.4pt; color: #57606a; margin-top: 4pt; line-height: 1.35; }
+figcaption::before { content: "Figure " counter(fig) ". "; font-weight: 700; color: #374151; }
+table { width: 100%; border-collapse: collapse; margin: 5pt 0 9pt; font-size: 9pt; break-inside: auto; }
+th { text-align: left; background: #f1f5f9; color: #0f172a; font-weight: 700; padding: 4pt 6pt; border-bottom: 1.5px solid #cbd5e1; vertical-align: bottom; }
+td { padding: 3.6pt 6pt; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+tr { break-inside: avoid; }
+tr.mark td { background: #eef4ff; font-weight: 600; }
+td.k { font-weight: 600; color: #0f172a; }
+table.cov td, table.cov th { text-align: center; font-size: 8.4pt; padding: 3pt 4pt; }
+table.cov td.k, table.cov th:first-child { text-align: left; width: 27%; }
+.steps { list-style: none; padding-left: 0; counter-reset: st; margin: 6pt 0 8pt; }
+.steps > li { position: relative; padding-left: 25pt; margin-bottom: 6pt; counter-increment: st; break-inside: avoid; }
+.steps > li::before { content: counter(st); position: absolute; left: 0; top: -0.5pt; width: 17pt; height: 17pt; border-radius: 50%;
+                      background: #2563eb; color: white; font-weight: 700; font-size: 9pt; text-align: center; line-height: 17pt; }
+.check { list-style: none; padding-left: 0; }
+.check > li { position: relative; padding-left: 19pt; margin-bottom: 4pt; }
+.check > li::before { content: ""; position: absolute; left: 1pt; top: 2pt; width: 9pt; height: 9pt; border: 1.4px solid #334155; border-radius: 2px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt; }
+.small { font-size: 8.4pt; color: #57606a; }
+.keep { break-inside: avoid; }
+/* maths */
+var { font-family: "Noto Serif", "DejaVu Serif", serif; font-style: italic; }
+.eq { margin: 5pt 0 7pt 14pt; font-family: "Noto Serif", "DejaVu Serif", serif; font-size: 10.4pt; line-height: 1.7; break-inside: avoid; }
+.eq .no { float: right; font-family: "Ubuntu Sans", sans-serif; color: #64748b; font-size: 8.8pt; }
+.eq .say { font-family: "Ubuntu Sans", sans-serif; font-size: 9pt; color: #57606a; margin-left: 12pt; }
+.fr { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 1.5pt; line-height: 1.25; }
+.fr > span:first-child { border-bottom: 1px solid currentColor; padding: 0 2pt 0.5pt; }
+.fr > span:last-child { padding: 0.5pt 2pt 0; }
+.derive { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6pt 10pt 3pt; margin: 6pt 0 8pt; break-inside: avoid; }
+.derive > .t { font-weight: 700; margin-bottom: 2pt; color: #334155; }
+/* cover */
+.cover { height: 265mm; display: flex; flex-direction: column; }
+.cover .kicker { color: #2563eb; font-weight: 700; letter-spacing: 1.5pt; text-transform: uppercase; font-size: 9pt; margin-top: 4mm; }
+.cover .title { font-size: 38pt; font-weight: 700; color: #0f172a; margin: 2mm 0 0; line-height: 1.05; }
+.cover .sub { font-size: 17pt; color: #334155; margin: 2mm 0 5mm; }
+.cover .rigline { font-size: 10pt; color: #475569; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 5pt 0; }
+.cover .fig { width: 150mm; margin: 5mm auto 3mm; display: block; }
+.cover .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6pt; margin-top: auto; }
+.cover .flow div { background: #f1f5f9; border-radius: 8px; padding: 7pt 8pt; font-size: 8.6pt; color: #334155; line-height: 1.35; }
+.cover .flow b { display: block; color: #0f172a; font-size: 10.5pt; margin-bottom: 2pt; }
+.cover .flow i { color: #2563eb; font-style: normal; font-weight: 700; }
+.cover .date { margin-top: 6mm; color: #64748b; font-size: 9pt; }
+/* contents */
+.tochead { font-size: 21pt; margin: 0 0 8pt; padding-bottom: 6pt; border-bottom: 3px solid #2563eb; break-before: page; color: #0f172a; }
+nav a { display: flex; align-items: baseline; text-decoration: none; color: #1f2328; padding: 0.2pt 0; line-height: 1.17; }
+nav a .tn { width: 26pt; color: #2563eb; font-weight: 600; }
+nav a .tt { flex: 1; border-bottom: 1px dotted #cbd5e1; margin-right: 6pt; }
+nav a .tp { width: 18pt; text-align: right; color: #475569; }
+nav a.t1 { font-weight: 700; font-size: 10.2pt; margin-top: 3pt; }
+nav a.t2 { padding-left: 14pt; font-size: 9.1pt; }
+nav a.t2 .tn { width: 26pt; font-weight: 400; }
+</style>
+</head>
+<body>
+
+<!-- ================= COVER ================= -->
+<section class="cover">
+  <div class="kicker">Setup and maths</div>
+  <div class="title">1 camera, 2 or 4 lights</div>
+  <div class="sub">How to build the scanner on one bar, and how it measures</div>
+  <div class="rigline">XX3D-013 lights · Basler acA1440-73gm camera with an 8 mm lens · all lenses {{H}} mm above the table · the program <code>scan3d</code></div>
+  <img class="fig" src="fig/cover.svg" alt="">
+  <div class="flow">
+    <div><b>1 &nbsp;Choose</b>Three setups, one program. Which one for which job.<br><i>Part 1</i></div>
+    <div><b>2 &nbsp;Build</b>Two lights and the camera on one bar: all measurements.<br><i>Part 2</i></div>
+    <div><b>3 &nbsp;Four lights</b>A second bar across the first, when the two new lights come.<br><i>Part 3</i></div>
+    <div><b>4 &nbsp;Maths</b>Every formula behind the numbers, step by step.<br><i>Part 5</i></div>
+  </div>
+  <div class="date">18 December 2026</div>
+</section>
+
+<!-- ================= CONTENTS ================= -->
+<div class="tochead">Contents</div>
+<nav><!--TOC--></nav>
+<div class="box tip" style="margin-top:8pt">
+  <div class="t">How to read this document</div>
+  <ul>
+    <li>Parts 1 to 4: what to build and how. Part 5: the maths behind every number. Part 6: the program.</li>
+    <li>Words in a blue frame, like <span class="b">Scan</span>, are buttons in the program; grey text, like <span class="m">Board found</span>, is what it writes. Blue rows in a table are the values of this design.</li>
+    <li>The 3D Scanner guide (<code>Docs/3D-Scanner-Guide.pdf</code>) explains the program in general. This document adds what is new with one camera and several lights.</li>
+  </ul>
+</div>
+
+<!-- ================= PART 1 ================= -->
+<h1 id="p1"><span class="n">1</span> The three setups</h1>
+<p class="lead">The program now knows three ways to build the scanner. You choose one in a list, and the program keeps a separate calibration for each. So you can go back and forth without losing anything.</p>
+
+<h2 id="s1-1"><span class="n">1.1</span> What is different</h2>
+<table>
+  <tr><th>Setup</th><th>Cameras</th><th>Lights</th><th>How it measures</th><th>Stripes</th><th>Status</th></tr>
+  <tr><td class="k">2 cameras, 1 light</td><td>2, about 85 mm left and right of the light</td><td>1, {{classic_H}} mm above the table, pointing down</td><td>Both cameras see the same stripe; the two lines of sight cross at the point.</td><td>vertical</td><td>your rig now</td></tr>
+  <tr class="mark"><td class="k">1 camera, 2 lights</td><td>1, in the middle, looking straight down</td><td>2, on the same bar, one on each side, tilted {{tilt}}° toward the camera</td><td>Each light with the camera: the line of sight cuts the sheet of light of the stripe. Then the two results are joined.</td><td>horizontal</td><td>new, ready</td></tr>
+  <tr><td class="k">1 camera, 4 lights</td><td>1, as above</td><td>4, on two bars that cross under the camera</td><td>As with 2 lights, with 4 results per point.</td><td>horizontal</td><td>new, ready for when the two new lights come</td></tr>
+</table>
+<p>With one camera and several lights, the lights take turns: light 1 shows all its pictures while the others are dark, then light 2, and so on. The camera takes every picture. Each light gives its own height for every point it lights. Where two or more lights light a point, the program checks them against each other and takes their average (Part 5.9).</p>
+
+<h2 id="s1-2"><span class="n">1.2</span> Choose the setup in the program</h2>
+<div class="two">
+  <div>
+    <p>The list <span class="b">Setup</span> at the top left of the window chooses the setup. The program then:</p>
+    <ul>
+      <li>loads the calibration, the cameras, the exposure and the board size of that setup;</li>
+      <li>connects the lights of that setup, and lets the others go;</li>
+      <li>shows one button per light on the Light page and in the card <span class="m">2 Focus</span> of the Cameras page.</li>
+    </ul>
+    <p>What belongs to each setup:</p>
+    <table>
+      <tr><th>Kept for each setup</th><th>Shared by all setups</th></tr>
+      <tr><td>calibration, chosen cameras, exposure, board size</td><td>the scans, and the settings of each light (port, brightness, mode)</td></tr>
+    </table>
+    <p>Light 1 is the same light in all setups. The calibration of <span class="m">2 cameras, 1 light</span> stays where it was (<code>~/3D-Scans/calibration.npz</code>), so your current rig works as before. Appendix A.2 lists all files.</p>
+  </div>
+  <figure style="margin-top:0">
+    <img class="shot narrow" src="shots/setup-list.png" alt="">
+    <figcaption>The list <span class="b">Setup</span> and the four steps on the left of the window, here with <span class="m">1 camera, 2 lights</span>.</figcaption>
+  </figure>
+</div>
+
+<h2 id="s1-3"><span class="n">1.3</span> Which setup for which job</h2>
+<table class="keep">
+  <tr><th>Job</th><th>Best setup</th><th>Why</th></tr>
+  <tr><td class="k">Circuit boards, crowded parts</td><td>1 camera, 4 lights</td><td>Light from four sides: the fewest shadows. The camera looks straight down, so it sees into narrow gaps.</td></tr>
+  <tr><td class="k">Circuit boards, now</td><td>1 camera, 2 lights, with two scans</td><td>Scan, turn the board a quarter turn, scan again. The program joins both (guided scans, Part 6.5). This gives the same coverage as 4 lights.</td></tr>
+  <tr><td class="k">Flat parts, height of small steps</td><td>1 camera, 2 lights</td><td>About {{finer_pct}}&nbsp;% finer height per stripe than your rig now, and two lights to check each other (Part 5.6).</td></tr>
+  <tr><td class="k">Larger objects, all sides</td><td>2 cameras, 1 light</td><td>A larger field. Guided scans turn the object to all sides.</td></tr>
+</table>
+<p>How much of a crowded board each layout can measure was worked out with a made-up board full of tall parts and narrow gaps (method in Part 5.10). In percent of the surface:</p>
+<table class="cov">
+{{table_coverage}}
+</table>
+<p class="small">“Along the bar” means a gap that runs in the same direction as the bar. Light from the two lights travels along such a gap and reaches its floor. A gap across the bar stays dark with two lights: the walls are in the way. Turning the part a quarter turn and scanning again fixes it. Your current rig (2 cameras, 1 light) was not part of this study.</p>
+
+<!-- ================= PART 2 ================= -->
+<h1 id="p2"><span class="n">2</span> Two lights and the camera on one bar</h1>
+<p class="lead">All three devices hang on one stiff bar, {{H}} mm above the table: the camera in the middle, looking straight down, and a light on each side, tilted toward the middle. Both lights light the same patch under the camera.</p>
+
+<h2 id="s2-1"><span class="n">2.1</span> The layout in numbers</h2>
+<figure>
+  <img class="most" src="fig/bar_side.svg" alt="">
+  <figcaption>Seen from the side. Both lights are {{X1}} mm from the camera's axis and tilted {{tilt}}° from straight down. The yellow fans are their pictures. Where they overlap (darker yellow), both lights light the table: {{strip}} mm along the bar. The blue dashed lines show what the camera sees.</figcaption>
+</figure>
+<table>
+  <tr><th>What</th><th>Value</th><th>Note</th></tr>
+  <tr><td class="k">Height of all three lenses above the table</td><td>{{H}} mm</td><td>To the middle of each lens. Called <var>H</var> in Part 5.</td></tr>
+  <tr><td class="k">Each light from the camera's axis</td><td>{{X1}} mm</td><td>Along the bar, to the middle of the light's lens. Called <var>X</var>.</td></tr>
+  <tr><td class="k">Tilt of each light</td><td>{{tilt}}° from straight down, toward the camera</td><td>That is {{tilt}}° between the light's side and a plumb line. Called <var>β</var>.</td></tr>
+  <tr><td class="k">Turn of each light</td><td>the top of its picture toward the camera</td><td>Its top side faces the camera (2.2).</td></tr>
+  <tr><td class="k">Rays of each light</td><td>{{near1}}° to {{far1}}° from straight down</td><td>The ray to the point under the camera: {{middle}}°, {{slant}} mm long.</td></tr>
+  <tr><td class="k">Lit by both lights</td><td>{{strip}} mm along the bar, {{w_near}} to {{w_far}} mm across</td><td>The picture is narrower near its light and wider far from it.</td></tr>
+  <tr><td class="k">Focus of each light</td><td>{{focus}} mm along its axis</td><td>The middle of the lit patch. The ends are {{focus_pm}} mm nearer and farther.</td></tr>
+  <tr><td class="k">Camera</td><td>in the middle, looking straight down</td><td>The long side of its picture across the bar, the top of its picture toward light 1.</td></tr>
+  <tr><td class="k">Camera lens</td><td>{{lens}} mm, f/{{fnum}}</td><td>Your 6 mm lens also works (2.6).</td></tr>
+  <tr><td class="k">The camera sees</td><td>{{cam_long}} × {{cam_short}} mm, {{cam_pixel}} mm per pixel</td><td>{{margin}} mm more than the lit strip on each side along the bar. Depth of field {{cam_dof}} mm.</td></tr>
+  <tr><td class="k">Calibration board</td><td>{{board}} mm squares, 12 × 9 squares</td><td>11 × 8 inner corners, {{board_w}} × {{board_h}} mm.</td></tr>
+</table>
+<figure>
+  <img src="fig/bar_top.svg" alt="">
+  <figcaption>Seen from above. The hatched patch is lit by both lights: {{strip}} mm along the bar, at least {{w_near}} mm across. The blue dashed frame is what the camera sees with the {{lens}} mm lens.</figcaption>
+</figure>
+
+<h2 id="s2-2"><span class="n">2.2</span> The picture of the light is off its axis</h2>
+<p>The XX3D-013 throws its picture to one side of its lens axis, like a beamer on a table that throws its picture up a wall. So its picture is not around its lens axis, but all on one side of it: the bottom row is {{near_off}}° above the axis, the top row {{far_off}}°. To the sides it reaches {{left_across}}° and {{right_across}}°. These angles come from your light's calibration of 16 December.</p>
+<figure>
+  <img src="fig/light_picture.svg" alt="">
+  <figcaption>Left: the light standing on a table. Right: on the bar, lens down and tilted {{tilt}}° toward the camera. Because the picture lies on one side of the axis, it reaches from {{near1}}° to {{far1}}° and lands under the camera.</figcaption>
+</figure>
+<p>This is useful: the light needs only a small tilt, and its picture still lands under the camera. But it only works one way round. <b>Hang the light so that the side that is on top when it stands on a table faces the camera.</b> Then the top of its picture points toward the camera. If the light hangs the other way round, its picture lands under the light itself. Then turn it 180° about its lens axis.</p>
+
+<h2 id="s2-3"><span class="n">2.3</span> Build the bar</h2>
+<ol class="steps">
+  <li><b>The bar.</b> Use a stiff aluminium profile, for example 40 × 40 mm, at least {{bar_len}} mm long, held at both ends. Nothing may bend or move after the calibration. The bar's height is set so that the lenses come out {{H}} mm above the table.</li>
+  <li><b>The camera.</b> Fix it in the middle of the bar, lens straight down. Put a spirit level on its flat back. Turn it so that the long side of its picture runs across the bar, and the top of its picture points to the side where light 1 will be. The program does not need this, but then your pictures look like the ones here.</li>
+  <li><b>The lights.</b> Fix one on each side, {{X1}} mm from the camera's axis to the middle of its lens. Lens down, tilted {{tilt}}° toward the camera, its top side toward the camera (2.2). Use a ball head or a tilting bracket that can be locked.</li>
+  <li><b>The tilt.</b> Put a digital angle gauge on a flat side of the light that runs along its lens: it must show {{tilt}}° from vertical. The next part checks it with the light's own picture.</li>
+  <li><b>Labels.</b> Write <b>Light 1</b> and <b>Light 2</b> on the lights and on their USB cables (Part 4).</li>
+</ol>
+
+<h2 id="s2-4"><span class="n">2.4</span> Aim and focus the lights</h2>
+<ol class="steps">
+  <li>Lay a flat white card on the table under the camera.</li>
+  <li>In the program, open the <span class="b">Cameras</span> page. In card <span class="m">1 Aim</span>, tick <span class="b">Mark the middle of the pictures</span>. A cross marks the middle of the camera's picture.</li>
+  <li>In card <span class="m">2 Focus</span>, choose <span class="b">Light 1</span>. In card 1, press <span class="b">Show the cross</span>. The cross of the light must be in the middle of the camera's picture, within about 5 mm ({{px5}} pixels). Its middle lands {{centre_row_land}} mm toward the light, because the middle row of the light's picture is not quite the middle of the lit strip.</li>
+  <li>If the cross is too far toward one end of the bar, change the tilt: 1° moves it about {{tilt_shift}} mm. If it is beside the bar's line, turn the light a little about the vertical.</li>
+  <li>Press <span class="b">Show the checkerboard</span>. Hold <span class="b">Back</span> or <span class="b">Forward</span> until the checkerboard is sharp: watch the line <span class="m">Sharpness</span>. This focuses the light on the middle of the patch, {{focus}} mm along its axis.</li>
+  <li>The same for <span class="b">Light 2</span>. Part 6.2 shows these cards.</li>
+  <li>Focus the camera's lens on the card, set it to f/{{fnum}}, and lock both rings. Then press <span class="b">Find the best exposure</span>. With several lights, it finds the exposure for the brightest light.</li>
+</ol>
+
+<h2 id="s2-5"><span class="n">2.5</span> How exact must it be?</h2>
+<p>The calibration measures where every device really is. So small errors in the numbers of 2.1 do not make the scan less accurate. They only change which part of the table is lit by both lights. These limits keep the lit patch where the camera looks:</p>
+<table class="keep">
+  <tr><th>What</th><th>Keep within</th><th>What happens if it is off</th></tr>
+  <tr><td class="k">Tilt ({{tilt}}°)</td><td>± 1°</td><td>The lit strip moves {{tilt_shift_near}} mm at its near end and {{tilt_shift_far}} mm at its far end, per degree. The camera sees {{margin}} mm more on each side.</td></tr>
+  <tr><td class="k">Distance from the camera ({{X1}} mm)</td><td>± 3 mm</td><td>The strip moves by the same amount.</td></tr>
+  <tr><td class="k">Height ({{H}} mm)</td><td>± 5 mm</td><td>Per 5 mm, the near end of the strip moves {{h5_near}} mm, the far end {{h5_far}} mm.</td></tr>
+  <tr><td class="k">Turn about the vertical</td><td>± 2°</td><td>The patch moves sideways, {{yaw_shift}} mm per degree.</td></tr>
+  <tr><td class="k">Turn about the lens axis</td><td>± 2°</td><td>The stripes lean a little. No harm.</td></tr>
+  <tr><td class="k">After the calibration</td><td>nothing moves</td><td>Even 0.1 mm or 0.05° makes the scans worse. Calibrate again after any change.</td></tr>
+</table>
+
+<h2 id="s2-6"><span class="n">2.6</span> The camera lens</h2>
+<p>At {{H}} mm, these lenses show the table like this (f/{{fnum}}, blur of 2 pixels allowed for the depth of field):</p>
+<table class="keep">
+  <tr><th>Lens</th><th>The camera sees</th><th>One pixel on the table</th><th>Depth of field</th><th>Sees all that both lights light</th></tr>
+{{table_lenses}}
+</table>
+<p>The {{lens}} mm lens fits the lit patch best. Your 6 mm lenses from the current rig work too: the camera then sees more than is lit, and each pixel is a little larger. A 12 mm lens sees only the middle part; the 4-light option with the camera higher up uses it (3.3).</p>
+
+<h2 id="s2-7"><span class="n">2.7</span> How high the parts can be</h2>
+<div class="two">
+  <figure style="margin-top:0">
+    <img src="fig/volume.svg" alt="">
+    <figcaption>Seen from the side, the table at the bottom. Each light's patch moves toward that light as the height grows. Both lights together reach up to {{max_both}} mm in the middle.</figcaption>
+  </figure>
+  <div>
+    <p>Higher up, each light's patch is smaller and moves toward that light. A point that only one light reaches is still measured, but there is no second light to check it.</p>
+  </div>
+</div>
+<table>
+  <tr><th>Height above the table</th><th>One light lights (along the bar)</th><th>…moved toward that light by</th><th>Both lights light</th><th>The camera sees</th></tr>
+{{table_reach}}
+</table>
+
+<h2 id="s2-8"><span class="n">2.8</span> Checks before the first calibration</h2>
+<ul class="check">
+  <li>All three lenses are {{H}} mm above the table (± 5 mm), the lights {{X1}} mm from the camera's axis.</li>
+  <li>White on each light lights the patch under the camera, not under the light.</li>
+  <li>The cross of each light is within 5 mm of the middle of the camera's picture.</li>
+  <li>The checkerboard of each light is sharp in the middle of the patch.</li>
+  <li>The camera's lens is focused, at f/{{fnum}}, and locked.</li>
+  <li>Light 1 in the program is the light labelled Light 1 (Part 4.1).</li>
+  <li>The bar does not move when you tap it. The lights have been on for an hour, for the best accuracy.</li>
+</ul>
+
+<!-- ================= PART 3 ================= -->
+<h1 id="p3"><span class="n">3</span> Four lights and one camera</h1>
+<p class="lead">When the two new lights come, a second bar crosses the first one under the camera. Each new light gets exactly the same numbers as lights 1 and 2. Then light comes from four sides.</p>
+
+<h2 id="s3-1"><span class="n">3.1</span> The cross of two bars</h2>
+<div class="two">
+  <figure style="margin-top:0">
+    <img src="fig/cross_top.svg" alt="">
+    <figcaption>Seen from above. Bar A carries lights 1 and 2, bar B lights 3 and 4, at a right angle. All four lights light the hatched square, {{strip}} × {{strip}} mm. The blue dashed frame is the camera.</figcaption>
+  </figure>
+  <div>
+    <table>
+      <tr><th>What</th><th>Value</th></tr>
+      <tr><td class="k">Lights 1, 2</td><td>bar A, as in Part 2</td></tr>
+      <tr><td class="k">Lights 3, 4</td><td>bar B, at 90° to bar A</td></tr>
+      <tr><td class="k">Each light</td><td>{{X1}} mm from the camera's axis, lens {{H}} mm above the table, tilted {{tilt}}°, its top side toward the camera</td></tr>
+      <tr><td class="k">Lit by all four</td><td>{{strip}} × {{strip}} mm</td></tr>
+      <tr><td class="k">Camera</td><td>unchanged: {{lens}} mm lens, {{cam_long}} × {{cam_short}} mm</td></tr>
+      <tr><td class="k">Calibration board</td><td>{{board}} mm squares, as before</td></tr>
+    </table>
+    <p>If bar B lies on top of bar A, its lights hang one profile higher. Give lights 3 and 4 brackets that are one profile longer, so that all four lenses are {{H}} mm above the table. The camera hangs under the crossing.</p>
+  </div>
+</div>
+
+<h2 id="s3-2"><span class="n">3.2</span> From two lights to four</h2>
+<ol class="steps">
+  <li>Fix bar B across bar A. Do not move the camera or lights 1 and 2: then their calibration for <span class="m">1 camera, 2 lights</span> stays good.</li>
+  <li>Fix lights 3 and 4 as in 2.3. Label them and their cables.</li>
+  <li>Plug lights 3 and 4 into two free USB sockets. Lights 1 and 2 stay in their sockets.</li>
+  <li>In the program, choose <span class="m">1 camera, 4 lights</span> in <span class="b">Setup</span>. On the Light page, choose <span class="b">Light 3</span> and connect it (guide, part 2.4). The same for <span class="b">Light 4</span>.</li>
+  <li>Aim and focus lights 3 and 4 as in 2.4.</li>
+  <li>Calibrate (Part 6.3). The setup with four lights has its own calibration. Every light must light the whole board in every position.</li>
+</ol>
+<div class="box tip"><div class="t">Switching back</div>
+<p>Choose <span class="m">1 camera, 2 lights</span> again, and the program uses lights 1 and 2 only, with their own calibration. Lights 3 and 4 can stay on the bar: they stay dark.</p></div>
+
+<h2 id="s3-3"><span class="n">3.3</span> Option: the camera higher up</h2>
+<p>The camera can also hang higher than the lights: {{high}} mm above the table with a {{high_lens}} mm lens. It then sees {{high_long}} × {{high_short}} mm, {{high_pixel}} mm per pixel. Two things get better:</p>
+<ul>
+  <li>The height per stripe is nearly the same all over the patch: {{radhigh_near}} to {{radhigh_far}} mm per radian, instead of {{rad_near}} to {{rad_far}} (Part 5.6).</li>
+  <li>The camera looks more straight down into gaps. In the shadow study, the gap beside a tall relay goes from 45&nbsp;% to 68&nbsp;% (table in 1.3).</li>
+</ul>
+<div class="box warn"><div class="t">The bars must leave the middle open</div>
+<p>From {{high}} mm, the camera looks down through the height of the lights. There, its view is about {{high_at_lights}} mm wide, right where the bars cross. So the lights must sit on a frame with an open middle, at least 70 × 70 mm, for example four profiles around a square. The camera needs its own stiff holder above.</p></div>
+
+<!-- ================= PART 4 ================= -->
+<h1 id="p4"><span class="n">4</span> Cables</h1>
+<p class="lead">Each light needs its power supply and a USB cable. The camera needs its network cable and its power, as now. The normal scan needs nothing else.</p>
+
+<h2 id="s4-1"><span class="n">4.1</span> USB: one socket for each light</h2>
+<p>The USB chip in the light (a CH340) has no serial number. So the program knows a light only by the USB socket its cable is in. It remembers the socket of each light.</p>
+<ul>
+  <li>Always plug each light into the same socket. Label the sockets too. A USB hub with its own power supply is fine.</li>
+  <li>If two cables are swapped, the program takes light 2 for light 1. The scans then come out wrong, with a high check value. Put the cables back.</li>
+  <li>Test it: on the Light page, choose <span class="b">Light 1</span> and press <span class="b">Off</span>, then <span class="b">On</span>. Only the light labelled Light 1 may change.</li>
+</ul>
+
+<h2 id="s4-2"><span class="n">4.2</span> Trigger wires for the fast scan</h2>
+<p>The fast scan is optional. Each light then plays its pictures by itself and sends a 5 V pulse for each one, and the pulse triggers the camera. With several lights, all trigger outputs go to the one input of the camera, each through a diode:</p>
+<figure>
+  <img src="fig/wiring.svg" alt="">
+  <figcaption>Trigger wiring for the fast scan. Each light's trigger output (J5) goes through a Schottky diode (for example 1N5819 or BAT85) to the camera's Line 1 input. All grounds are joined. Only one light plays at a time.</figcaption>
+</figure>
+<ul>
+  <li>The diodes let each light's pulse through to the camera, and keep the outputs of the lights from pushing against each other.</li>
+  <li>Before you connect: measure the trigger output of a light that is not playing. It must be 0 V. If it stays at 5 V, it would hold the camera's input high, and the camera would miss the pulses of the other lights.</li>
+  <li>Check the pin numbers and the input levels of Line 1 and the I/O ground in the camera's manual (6-pin I/O plug). A 5 V pulse less the 0.3 V of a Schottky diode is still well above the switching level of an opto-isolated input.</li>
+  <li>The fast scan has not been tried on your lights yet. The normal scan (one picture at a time, no wire) is tested and needs none of this.</li>
+</ul>
+
+<!-- ================= PART 5 ================= -->
+<h1 id="p5"><span class="n">5</span> The maths</h1>
+<p class="lead">How the numbers of Parts 2 and 3 come out, and how the program turns pictures into points in mm. Every formula here is the one the program or <code>make_figs.py</code> uses.</p>
+
+<h2 id="s5-1"><span class="n">5.1</span> Coordinates and the lens model</h2>
+<p>All lengths are in mm. <b>Table coordinates:</b> the origin is on the table straight under the camera, <var>x</var> runs along the bar toward light 1, <var>y</var> across the bar, <var>z</var> up. The design numbers are <var>H</var> = {{H}} mm (lens height), <var>X</var> = {{X1}} mm (light from the camera's axis) and <var>β</var> = {{tilt}}° (tilt).</p>
+<p><b>Device coordinates:</b> every device, the camera and each light, has its own: <var>z</var> along its lens axis, <var>x</var> to the right of its picture, <var>y</var> down its picture. A point (<var>x</var>, <var>y</var>, <var>z</var>) in these coordinates is seen at the pixel</p>
+<div class="eq"><var>u</var> = <var>f<sub>x</sub></var> <var>x</var>″ + <var>c<sub>x</sub></var>, &nbsp;&nbsp; <var>v</var> = <var>f<sub>y</sub></var> <var>y</var>″ + <var>c<sub>y</sub></var><span class="no">(1)</span></div>
+<p>Here <var>x</var>″ and <var>y</var>″ are <var>x</var>′ = <var>x</var>/<var>z</var> and <var>y</var>′ = <var>y</var>/<var>z</var>, bent a little by the lens (<var>r</var>² = <var>x</var>′² + <var>y</var>′²):</p>
+<div class="eq"><var>x</var>″ = <var>x</var>′ (1 + <var>k</var><sub>1</sub><var>r</var>² + <var>k</var><sub>2</sub><var>r</var>⁴) + 2<var>p</var><sub>1</sub><var>x</var>′<var>y</var>′ + <var>p</var><sub>2</sub>(<var>r</var>² + 2<var>x</var>′²)<br><var>y</var>″ = <var>y</var>′ (1 + <var>k</var><sub>1</sub><var>r</var>² + <var>k</var><sub>2</sub><var>r</var>⁴) + <var>p</var><sub>1</sub>(<var>r</var>² + 2<var>y</var>′²) + 2<var>p</var><sub>2</sub><var>x</var>′<var>y</var>′<span class="no">(2)</span></div>
+<p>The matrix <var>K</var> = [[<var>f<sub>x</sub></var>, 0, <var>c<sub>x</sub></var>], [0, <var>f<sub>y</sub></var>, <var>c<sub>y</sub></var>], [0, 0, 1]] holds the focal length in pixels and the middle of the lens. A light is a camera that works backwards: the same model says which of its pixels lights a point. Your light: <var>f<sub>x</sub></var> = <var>f<sub>y</sub></var> = {{fx}} px, <var>c<sub>x</sub></var> = {{cx}} px, <var>c<sub>y</sub></var> = {{cy}} px, <var>k</var><sub>1</sub> = −0.083, <var>k</var><sub>2</sub> = 0.268, picture 1280 × 720 pixels.</p>
+<p>Since <var>c<sub>y</sub></var> = {{cy}} is below the last row (720), every row lies on one side of the axis. Row <var>v</var> is at the angle</p>
+<div class="eq"><var>α</var>(<var>v</var>) = arctan <span class="fr"><span><var>c<sub>y</sub></var> − <var>v</var></span><span><var>f<sub>y</sub></var></span></span><span class="say">row 0: {{far_off}}°, row 720: {{near_off}}°</span><span class="no">(3)</span></div>
+
+<h2 id="s5-2"><span class="n">5.2</span> Where the picture of a tilted light lands</h2>
+<p>Take light 1. Its lens is at height <var>H</var>, at distance <var>X</var> from the camera's axis, and it leans by <var>β</var> toward the camera. Row <var>v</var> leaves the lens at <var>θ</var>(<var>v</var>) = <var>β</var> + <var>α</var>(<var>v</var>) from straight down, and lands on the table at</p>
+<div class="eq"><var>d</var>(<var>v</var>) = <var>X</var> − <var>H</var> tan <var>θ</var>(<var>v</var>)<span class="say">from the point under the camera, + toward light 1</span><span class="no">(4)</span></div>
+<p>The bottom row is the near edge, <var>θ<sub>n</sub></var> = <var>β</var> + {{near_off}}° = {{near}}°. The top row is the far edge, <var>θ<sub>f</sub></var> = <var>β</var> + {{far_off}}° = {{far}}°. The picture is centred under the camera if both edges are equally far from it, <var>d</var>(720) = −<var>d</var>(0). That gives the distance of the light and the length of the strip:</p>
+<div class="eq"><var>X</var> = <var>H</var> · <span class="fr"><span>tan <var>θ<sub>n</sub></var> + tan <var>θ<sub>f</sub></var></span><span>2</span></span> = {{H}} · <span class="fr"><span>{{tan_near}} + {{tan_far}}</span><span>2</span></span> = {{X1}} mm<span class="no">(5)</span></div>
+<div class="eq"><var>S</var> = <var>H</var> (tan <var>θ<sub>f</sub></var> − tan <var>θ<sub>n</sub></var>) = {{strip1}} mm<span class="no">(6)</span></div>
+<p>Across the bar the picture is 1280 columns wide. All points of one row are equally far from the light along its axis: <var>Z</var> = <var>H</var> cos <var>α</var> / cos <var>θ</var>. By (1), the row is then <var>Z</var> · 1280 / <var>f<sub>x</sub></var> wide:</p>
+<div class="eq"><var>W</var> = <span class="fr"><span>1280</span><span><var>f<sub>x</sub></var></span></span> · <span class="fr"><span><var>H</var> cos <var>α</var></span><span>cos <var>θ</var></span></span><span class="say">near edge: <var>Z</var> = {{z_near}} mm, <var>W</var> = {{w_near}} mm; far edge: <var>Z</var> = {{z_far}} mm, <var>W</var> = {{w_far}} mm</span><span class="no">(7)</span></div>
+<p><b>Focus.</b> The lens of the light makes a picture sharp on a plane square to its axis, but the table is tilted to that plane: the near edge is {{z_near}} mm, the far edge {{z_far}} mm away along the axis. Focused on the middle, {{focus}} mm, the ends are {{focus_pm}} mm ({{focus_pct}}&nbsp;%) off. The stripes are soft waves, so this only lowers their contrast at the ends a little.</p>
+<p><b>The middle.</b> The ray to the point under the camera has tan <var>θ</var> = <var>X</var>/<var>H</var> = {{XH}}: <var>θ</var> = {{middle}}°, and it is √(<var>X</var>² + <var>H</var>²) = {{slant}} mm long. The light's axis lands {{axis_land}} mm from that point, at the near edge, and the middle row of the picture lands {{centre_row_land}} mm from it, toward the light.</p>
+<p><b>Other tilts.</b> The tilt sets everything else. A larger tilt moves the lights farther out, makes the strip longer, and the height per stripe a little finer, but the light comes in flatter, so shadows grow:</p>
+<table class="keep">
+  <tr><th>Tilt <var>β</var></th><th>Light out (<var>X</var>)</th><th>Middle ray</th><th>Rays</th><th>Strip <var>S</var></th><th>mm per radian, middle</th><th>Shadow per mm of height</th></tr>
+{{table_tilts}}
+</table>
+<p class="small">The last column is tan <var>θ</var> at the near and far edge: a part 1 mm high throws a shadow that long (5.10). {{tilt}}° keeps the shadows below 1 mm per mm everywhere and the lights close enough to fit on one bar.</p>
+
+<h2 id="s5-3"><span class="n">5.3</span> What the camera sees</h2>
+<p>The sensor has 1440 × 1080 pixels of 3.45 µm: {{sensor_w}} × {{sensor_h}} mm. A lens of focal length <var>f</var> at height <var>H</var> shows</p>
+<div class="eq">field = sensor · <span class="fr"><span><var>H</var></span><span><var>f</var></span></span> = {{cam_long}} × {{cam_short}} mm, &nbsp;&nbsp; pixel on the table = 3.45 µm · <span class="fr"><span><var>H</var></span><span><var>f</var></span></span> = {{cam_pixel}} mm<span class="no">(8)</span></div>
+<p>In pixels the focal length is <var>f</var> / 3.45 µm = {{cam_fpx}} px. The depth of field, with <var>N</var> = {{fnum}} the f-number and <var>c</var> = 6.9 µm (2 pixels) the blur that is allowed, is</p>
+<div class="eq"><var>D</var> ≈ 2 <var>N</var> <var>c</var> <span class="fr"><span><var>H</var>²</span><span><var>f</var>²</span></span> = {{cam_dof}} mm<span class="say">{{cam_dof_half}} mm above and below the focus</span><span class="no">(9)</span></div>
+<p>The camera's field along the bar ({{cam_short}} mm) is {{margin}} mm longer than the strip on each side. That is the room for mounting errors (2.5).</p>
+
+<h2 id="s5-4"><span class="n">5.4</span> Stripes and phase</h2>
+<p>Each light shows horizontal stripes: the brightness changes from row to row as a cosine wave. Picture <var>k</var> of a set with <var>n</var> waves and <var>N</var> pictures is</p>
+<div class="eq"><var>I<sub>k</sub></var>(<var>v</var>) = 127 + 102 cos 2π (<span class="fr"><span><var>n</var> <var>v</var></span><span>720</span></span> + <span class="fr"><span><var>k</var></span><span><var>N</var></span></span>), &nbsp; <var>k</var> = 0 … <var>N</var> − 1<span class="no">(10)</span></div>
+<p>so each picture is shifted by 1/<var>N</var> of a wave, and the brightness goes from 25 to 229. A camera pixel sees the same wave, with its own background <var>a</var>, strength <var>b</var>, and the phase <var>φ</var> of the row that lights it:</p>
+<div class="eq"><var>I<sub>k</sub></var> = <var>a</var> + <var>b</var> cos(<var>φ</var> + <var>δ<sub>k</sub></var>), &nbsp;&nbsp; <var>δ<sub>k</sub></var> = 2π<var>k</var>/<var>N</var><span class="no">(11)</span></div>
+<p>With <var>S</var> = Σ <var>I<sub>k</sub></var> sin <var>δ<sub>k</sub></var> and <var>C</var> = Σ <var>I<sub>k</sub></var> cos <var>δ<sub>k</sub></var>:</p>
+<div class="eq"><var>φ</var> = atan2(−<var>S</var>, <var>C</var>), &nbsp;&nbsp; <var>b</var> = <span class="fr"><span>2 √(<var>S</var>² + <var>C</var>²)</span><span><var>N</var></span></span><span class="no">(12)</span></div>
+<div class="derive"><div class="t">Why</div>
+<p>Over a full turn, Σ cos <var>δ<sub>k</sub></var> = Σ sin <var>δ<sub>k</sub></var> = 0, Σ cos² <var>δ<sub>k</sub></var> = Σ sin² <var>δ<sub>k</sub></var> = <var>N</var>/2 and Σ sin <var>δ<sub>k</sub></var> cos <var>δ<sub>k</sub></var> = 0. So the background <var>a</var> drops out, <var>C</var> = (<var>N</var>/2) <var>b</var> cos <var>φ</var> and <var>S</var> = −(<var>N</var>/2) <var>b</var> sin <var>φ</var>.</p></div>
+<figure>
+  <img src="fig/phase.svg" alt="">
+  <figcaption>The three stripe sets of a scan and the phase each one gives along the picture. One wave gives the row without doubt but roughly. 64 waves give it 64 times finer, but only within one wave.</figcaption>
+</figure>
+<p><b>The scan set</b> has 18 pictures: white, black, 4 pictures with 1 wave, 4 with 8 waves, 8 with 64 waves. Which of the 64 waves a pixel sees comes from the coarser sets (unwrapping). With <var>f<sub>j</sub></var> = <var>φ<sub>j</sub></var>/2π the fraction of a wave from set <var>j</var>, and <var>m<sub>j</sub></var> the position in waves of that set:</p>
+<div class="eq"><var>m</var><sub>1</sub> = <var>f</var><sub>1</sub>, &nbsp;&nbsp; <var>m<sub>j</sub></var> = <var>f<sub>j</sub></var> + round(<var>m</var><sub><var>j</var>−1</sub> · <span class="fr"><span><var>n<sub>j</sub></var></span><span><var>n</var><sub><var>j</var>−1</sub></span></span> − <var>f<sub>j</sub></var>), &nbsp;&nbsp; row <var>v</var> = <var>m</var><sub>3</sub> · <span class="fr"><span>720</span><span>64</span></span><span class="no">(13)</span></div>
+<p>Each set is 8 times finer than the one before. So the rounding is right as long as the coarser set is right to 1/16 of its wave. A pixel counts only if its stripes are strong enough (<var>b</var> ≥ 6 grey levels), no picture is too bright (all below 250), and white is at least 12 levels brighter than black.</p>
+<p><b>On the table,</b> 64 waves over 720 rows are {{rows_per_wave}} rows per wave. In the middle, one row of the light is {{row_mm}} mm on the table, so one wave is <var>p</var> = {{p_mid}} mm. Near the light it is {{p_near}} mm, far from it {{p_far}} mm: the picture spreads out with distance.</p>
+
+<h2 id="s5-5"><span class="n">5.5</span> From phase to height</h2>
+<div class="two">
+  <figure style="margin-top:0">
+    <img src="fig/triangulation.svg" alt="">
+    <figcaption>A point P at height <var>h</var>. The camera sees it where it would see the table point <var>x</var>. The ray of the light that lights P would have reached the table Δ<var>x</var> away from <var>x</var>.</figcaption>
+  </figure>
+  <div>
+    <p><b>The idea, in a side view.</b> Camera and light are at height <var>H</var>, a distance <var>X</var> apart. A point P at height <var>h</var> is lit by a ray of the light. Without the part, that ray would have hit the table Δ<var>x</var> away from where the camera looks. From similar triangles:</p>
+    <div class="eq">Δ<var>x</var> = <span class="fr"><span><var>X</var> <var>h</var></span><span><var>H</var> − <var>h</var></span></span>, &nbsp;&nbsp; <var>h</var> = <span class="fr"><span><var>H</var> Δ<var>x</var></span><span><var>X</var> + Δ<var>x</var></span></span><span class="no">(14)</span></div>
+    <p>The camera sees the stripes moved by Δ<var>x</var>, that is by a phase Δ<var>φ</var> = 2π Δ<var>x</var>/<var>p</var>. For small heights:</p>
+    <div class="eq"><var>h</var> ≈ <span class="fr"><span><var>H</var></span><span><var>X</var></span></span> · <span class="fr"><span><var>p</var></span><span>2π</span></span> · Δ<var>φ</var><span class="no">(15)</span></div>
+  </div>
+</div>
+<p><b>What the program does.</b> It does not use the side view, but the calibrated lenses in 3D. The camera pixel (<var>u</var>, <var>v</var>), with the lens bending (2) undone, gives the direction <b>r</b> = (<var>x</var>′, <var>y</var>′, 1) of its line of sight. The light's row <var>v<sub>L</sub></var> is a sheet of light: all points that this row lights. With <var>P</var> = <var>K<sub>L</sub></var> [<var>R</var> | <var>T</var>], the 3 × 4 matrix that takes a point from camera coordinates into the light's picture (<var>K<sub>L</sub></var> the light's matrix, <var>R</var> and <var>T</var> where the light is, from the calibration), a point <b>q</b> is lit by row <var>v<sub>L</sub></var> if</p>
+<div class="eq"><b>π</b> · (<b>q</b>, 1) = 0, &nbsp;&nbsp; <b>π</b> = <var>P</var><sub>2</sub> − <var>v<sub>L</sub></var> <var>P</var><sub>3</sub><span class="say"><var>P</var><sub>2</sub>, <var>P</var><sub>3</sub>: the second and third row of <var>P</var></span><span class="no">(16)</span></div>
+<p>The point lies on the line of sight, <b>q</b> = <var>z</var> <b>r</b>. Put in, this gives its depth, and so the point:</p>
+<div class="eq"><var>z</var> = − <span class="fr"><span><var>π</var><sub>4</sub></span><span><var>π</var><sub>1</sub><var>r</var><sub>1</sub> + <var>π</var><sub>2</sub><var>r</var><sub>2</sub> + <var>π</var><sub>3</sub><var>r</var><sub>3</sub></span></span>, &nbsp;&nbsp; <b>q</b> = <var>z</var> <b>r</b><span class="no">(17)</span></div>
+<p>The light's lens bends its picture too, so the row that was measured is not yet the row of a perfect lens. The program finds the point, works out which column of the light lit it, undoes the light's lens bending for (column, measured row), and cuts again with the corrected row. Four rounds are plenty. Last, a point is kept only if at least 4 of its 8 neighbours have a depth within 4 pixel widths of its own. This drops wrong points at edges.</p>
+<p>The points are in camera coordinates: in mm, <var>z</var> along the camera's axis. On a flat table at {{H}} mm, every point has <var>z</var> ≈ {{H}} mm.</p>
+
+<h2 id="s5-6"><span class="n">5.6</span> How fine is the height?</h2>
+<p>From (15), one radian of phase is this much height:</p>
+<div class="eq"><span class="fr"><span>d<var>h</var></span><span>d<var>φ</var></span></span> = <span class="fr"><span><var>p</var> <var>H</var></span><span>2π <var>X</var></span></span> = <span class="fr"><span>{{p_mid}} · {{H}}</span><span>2π · {{X1}}</span></span> = {{rad_mid}} mm per radian<span class="say">in the middle</span><span class="no">(18)</span></div>
+<p>The wave <var>p</var> is shorter near the light and longer far from it, so the height per radian changes across the strip. If the camera hangs at another height <var>H<sub>C</sub></var> than the lights, the factor <var>X</var>/<var>H</var> becomes (<var>X</var> − <var>s</var>)/<var>H</var> + <var>s</var>/<var>H<sub>C</sub></var>, with <var>s</var> the place on the table along the bar, from the point under the camera toward the light:</p>
+<div class="eq"><span class="fr"><span>d<var>h</var></span><span>d<var>φ</var></span></span> = <span class="fr"><span><var>p</var>(<var>s</var>)</span><span>2π [ (<var>X</var> − <var>s</var>)/<var>H</var> + <var>s</var>/<var>H<sub>C</sub></var> ]</span></span><span class="no">(19)</span></div>
+<table class="keep">
+  <tr><th>Setup</th><th>Wave on the table</th><th>Factor</th><th>mm per radian</th><th>mm per row (column) of the light</th></tr>
+  <tr><td class="k">1 camera, 2 lights: near edge</td><td>{{p_near}} mm</td><td>{{XH}}</td><td>{{rad_near}}</td><td></td></tr>
+  <tr class="mark"><td class="k">… middle</td><td>{{p_mid}} mm</td><td>{{XH}}</td><td>{{rad_mid}}</td><td>{{row_height}}</td></tr>
+  <tr><td class="k">… far edge</td><td>{{p_far}} mm</td><td>{{XH}}</td><td>{{rad_far}}</td><td></td></tr>
+  <tr><td class="k">Camera at {{high}} mm: near, middle, far</td><td>the same</td><td>{{fhigh_near}}, {{fhigh_mid}}, {{fhigh_far}}</td><td>{{radhigh_near}}, {{radhigh_mid}}, {{radhigh_far}}</td><td></td></tr>
+  <tr><td class="k">2 cameras, 1 light (your rig)</td><td>{{classic_p}} mm ({{classic_cols}} columns)</td><td>{{classic_b0}}/{{classic_H}}, {{classic_b1}}/{{classic_H}}</td><td>{{classic_rad0}}, {{classic_rad1}}</td><td>{{classic_row_height}}</td></tr>
+</table>
+<p>A smaller number is better: a radian means less height, so the same phase noise gives less height noise. In the middle, the bar is about {{finer_pct}}&nbsp;% finer than your rig now ({{rad_mid}} against {{classic_rad0}} and {{classic_rad1}}), and the two lights are averaged on top of that (5.11). One whole row of the light means {{row_height}} mm of height; the program measures to a small part of a row, because the phase is measured to about 1/100 of a radian.</p>
+<div class="derive"><div class="t">Where (19) comes from</div>
+<p>The camera at height <var>H<sub>C</sub></var> looks at table point <var>s</var>. A surface at small height <var>h</var> there is at <var>s</var> (1 − <var>h</var>/<var>H<sub>C</sub></var>). The light's ray through that point reaches the table at <var>s</var> − <var>h</var> [(<var>X</var> − <var>s</var>)/<var>H</var> + <var>s</var>/<var>H<sub>C</sub></var>] (to first order in <var>h</var>). The stripes seen move by that amount, a phase of 2π/<var>p</var> per mm. With <var>H<sub>C</sub></var> = <var>H</var> the factor is <var>X</var>/<var>H</var> everywhere.</p></div>
+
+<h2 id="s5-7"><span class="n">5.7</span> Calibration</h2>
+<p>The calibration finds the lens of the camera, the lens of each light, and where each light is as seen from the camera. In every board position, the camera photographs the calibration set of 21 pictures once with each light, the others dark: white, 10 pictures of vertical stripes and 10 of horizontal stripes.</p>
+<ol class="steps">
+  <li><b>The camera's lens</b> comes from the board corners in its white pictures, by Zhang's method (OpenCV <code>calibrateCamera</code>, with <var>k</var><sub>3</sub> = 0). The board is flat, and its corners are a known distance apart (the square size), so each position tells how the lens maps a plane.</li>
+  <li><b>The board as the light sees it.</b> Both stripe sets give, for every camera pixel, the column and the row of the light that lit it (5.4). Around every board corner, a small homography is fitted from camera pixels to light pixels, and the corner is carried over through it (Moreno and Taubin, 2012). This averages the noise and works across the dark squares. So each light gets its own board corners, as if it were a camera.</li>
+  <li><b>Each light's lens</b> comes from those corners, in the same way as the camera's.</li>
+  <li><b>Where each light is:</b> with both lenses known, a stereo fit (OpenCV <code>stereoCalibrate</code>, lenses fixed) finds <var>R</var> and <var>T</var>, the turn and the shift from camera to light coordinates. The fit can run away from where it starts and end far off, although each position alone gives the right place. If its error is more than 2 × the larger lens error + 0.5 pixel, the program runs it once more the other way, from the light to the camera, and keeps the better one.</li>
+  <li><b>Bad positions:</b> a position whose error is more than 2.5 × the median is left out once, and everything is calculated again. Every light needs at least 5 good positions.</li>
+  <li><b>The check:</b> the error of the stereo fit tells how well all positions agree. Below 0.5 pixel is good. Above 2 pixels the calibration fails: the board is bent, or something moved.</li>
+</ol>
+<p>The result, <code>calibration.npz</code> in the setup's folder, holds <var>K</var> and the bending of the camera (<code>K0</code>, <code>d0</code>) and of each light (<code>KL0</code>, <code>dL0</code>, …), each light's place (<code>RL0</code>, <code>TL0</code>, …), the stripes it needs (<code>axisL0</code>, …), and all errors. The program shows each light's distance from the camera: here it must be about {{X1}} mm, and each light turned about {{tilt}}° from the camera's axis.</p>
+
+<h2 id="s5-8"><span class="n">5.8</span> Horizontal or vertical stripes?</h2>
+<p>The stripes must change in the direction in which a change of height moves the lit point. That direction comes from the calibration. Seen from the light, the camera's lens is at <b>T</b> (the camera's origin in light coordinates), and it appears in the light's picture at the epipole</p>
+<div class="eq"><b>e</b> = <var>K<sub>L</sub></var> <b>T</b><span class="no">(20)</span></div>
+<p>A camera pixel sees points on a line through the camera's lens. In the light's picture, that line runs through <b>e</b>. When the height changes, the lit point moves along this line. The program takes the line through <b>e</b> and the middle of the light's picture, (<var>a</var>, <var>b</var>, <var>c</var>) = <b>e</b> × (640, 360, 1), the line <var>a x</var> + <var>b y</var> + <var>c</var> = 0. If it runs more across the picture (|<var>b</var>| &gt; |<var>a</var>|), the light needs vertical stripes; if it runs more up and down, horizontal stripes.</p>
+<p>On the bar, the camera is beside the light in the direction of the picture's rows. So each light needs horizontal stripes, and the program stores the horizontal scan set in it by itself. With your current rig, where the cameras are left and right of the light, it is vertical stripes, as before.</p>
+
+<h2 id="s5-9"><span class="n">5.9</span> Joining the lights</h2>
+<p>Each light <var>k</var> gives its own depth <var>z<sub>k</sub></var> for each camera pixel it lights, with stripe strength <var>b<sub>k</sub></var> (12). For each pixel:</p>
+<ol>
+  <li>The light with the strongest stripes is trusted most: its depth is <var>z</var>*.</li>
+  <li>Another light agrees if |<var>z<sub>k</sub></var> − <var>z</var>*| ≤ 2 <var>z</var>*/<var>f</var>, that is 2 pixel widths: {{agree_mm}} mm at {{H}} mm with the {{lens}} mm lens.</li>
+  <li>The depth is the average of the agreeing lights, weighted by their stripe strength:</li>
+</ol>
+<div class="eq"><var>z</var> = <span class="fr"><span>Σ <var>b<sub>k</sub></var> <var>z<sub>k</sub></var></span><span>Σ <var>b<sub>k</sub></var></span></span><span class="say">over the lights that agree</span><span class="no">(21)</span></div>
+<p>A light that does not agree has seen something else there: the edge of a shadow, or a mirror image of the stripes on a shiny part. It is left out for that pixel. A pixel that only one light lights keeps that light's depth.</p>
+<p><b>The check value</b> is the median, over all pixels that two or more lights measured, of the largest minus the smallest depth. It tells how well the lights agree, and so how good the calibration still is. The program warns if it is above <var>z</var>/1500: {{too_high_mm}} mm at {{H}} mm. Then calibrate again.</p>
+
+<h2 id="s5-10"><span class="n">5.10</span> Shadows</h2>
+<p>A light that comes in at <var>θ</var> from straight down throws the shadow of a part of height <var>h</var> on the far side of it, this long:</p>
+<div class="eq"><var>s</var> = <var>h</var> tan <var>θ</var><span class="no">(22)</span></div>
+<p>The floor of a gap of width <var>w</var> between two walls of height <var>h</var> gets light only if <var>w</var> &gt; <var>h</var> tan <var>θ</var> (across the gap). For pin headers 8.5 mm high that needs {{gap_near}} mm near the light and {{gap_far}} mm far from it. Light that runs along a gap reaches its floor.</p>
+<figure>
+  <img src="fig/shadow.svg" alt="">
+  <figcaption>a: the shadow of a part. b: the floor of a gap is lit if the gap is wider than <var>h</var> tan <var>θ</var>. c: seen from above, light along a gap reaches the floor, light across it does not.</figcaption>
+</figure>
+<table>
+  <tr><th>Part height</th><th>Shadow near the light (<var>θ</var> = {{near1}}°)</th><th>in the middle ({{middle}}°)</th><th>far from the light ({{far1}}°)</th></tr>
+{{table_shadow}}
+</table>
+<p>The other light, on the other side, lights what one light leaves in shadow. So with two lights only gaps across the bar stay dark, and with four lights hardly anything. The camera must see the point too: it looks straight down, at most {{cam_edge}}° off at the edges of its picture and {{cam_corner}}° in the corners, so it sees into narrow gaps.</p>
+<p><b>The shadow study</b> (1.3) used a made-up board, 80 × 60 mm: tall capacitors 2 mm apart, pairs of pin headers 8.5 mm high with 3 mm gaps (along the bar, across it, and at 45°), a relay 15 mm high 3 mm from a small part, and small chip parts with solder fillets. Its surface was covered with {{coverage_points}} points. A point counts as measured if the camera and at least one light see it, both less than 80° from its surface, with nothing in the way. The program is <code>shadow_study.py</code>.</p>
+
+<h2 id="s5-11"><span class="n">5.11</span> Noise and other errors</h2>
+<p>If each camera picture has noise <var>σ</var> (grey levels), the phase from (12) has the noise</p>
+<div class="eq"><var>σ<sub>φ</sub></var> = <span class="fr"><span><var>σ</var></span><span><var>b</var></span></span> √<span class="fr"><span>2</span><span><var>N</var></span></span><span class="no">(23)</span></div>
+<p>An example: <var>σ</var> = {{noise_sigma}}, <var>b</var> = {{noise_b}}, <var>N</var> = {{steps}} gives <var>σ<sub>φ</sub></var> = {{noise_phase}} rad. With {{rad_mid}} mm per radian that is {{noise_one}} µm of height with one light, {{noise_two}} µm with two lights averaged (÷ √2) and {{noise_four}} µm with four (÷ 2). Stronger stripes (larger <var>b</var>: more light, a longer exposure, a lighter surface) lower it further.</p>
+<p>This noise is small. In practice other errors are larger:</p>
+<table class="keep">
+  <tr><th>Error</th><th>Size</th><th>What helps</th></tr>
+  <tr><td class="k">Camera noise</td><td>a few µm per point</td><td>strong stripes, several lights</td></tr>
+  <tr><td class="k">Calibration</td><td>in the demo: shape 11 µm median; the whole cloud shifted by 0.10 mm</td><td>13 positions, a flat board, every light lighting all of it</td></tr>
+  <tr><td class="k">Square size of the board</td><td>1&nbsp;% wrong makes every size 1&nbsp;% wrong</td><td>measure 10 squares with a caliper and type the result</td></tr>
+  <tr><td class="k">Warm-up of the lights</td><td>the picture moves in the first hour</td><td>calibrate and scan with the lights warm</td></tr>
+  <tr><td class="k">Vibration, a moved device</td><td>anything</td><td>a stiff bar; watch the check value</td></tr>
+  <tr><td class="k">Shiny parts, shadow edges</td><td>single wrong points</td><td>the other lights (5.9)</td></tr>
+</table>
+<p>A shift of the whole cloud does not change sizes, distances or heights above the board. It only matters if you compare points with a position outside the scan.</p>
+
+<h2 id="s5-12"><span class="n">5.12</span> Test in the demo</h2>
+<p>The program's demo (<code>./start.sh --demo</code>) has a pretend rig of this layout, twice as large: the bar 500 mm above the table, the lights 299 mm out, tilted {{tilt}}°, and a camera with 1280 × 960 pixels of 5.2 µm and a 10 mm lens (0.26 mm per pixel on the table). The pretend light has the lens of your real light. The demo makes the pictures by tracing rays through a test part of 150 × 92 × 24 mm, then runs the same calibration and scan as with real devices. Results:</p>
+<table class="keep">
+  <tr><th></th><th>2 lights</th><th>4 lights</th></tr>
+  <tr><td class="k">Calibration</td><td>lens errors 0.13 px (camera), 0.12 px (lights); lights found 298.2 and 298.8 mm from the camera (true 298.6), turned 21.0°</td><td>all four lights found; lights 3 and 4 had 9 and 10 good positions</td></tr>
+  <tr><td class="k">Points</td><td>363,760, of which 319,759 by both lights</td><td>365,126, of which 363,365 by 2 or more lights</td></tr>
+  <tr><td class="k">Check value</td><td>0.046 mm</td><td>0.072 to 0.075 mm</td></tr>
+  <tr><td class="k">Size measured</td><td>149.7 × 91.7 × 24.0 mm</td><td>149.65 × 91.67 × 24.02 mm</td></tr>
+  <tr><td class="k">Shape error, true calibration</td><td>median 8 µm, 68&nbsp;% within 13 µm, 95&nbsp;% within 36 µm</td><td>6, 10, 24 µm</td></tr>
+  <tr><td class="k">Shape error, its own calibration</td><td>11, 18, 168 µm; the whole cloud shifted 0.10 mm</td><td>9, 14, 182 µm; shifted 0.18 mm</td></tr>
+</table>
+<p>The demo has no warm-up, no vibration, a perfect board and perfect focus. So a real rig will do worse. The test shows that the maths and the program are right; your own scans show how good your rig is.</p>
+
+<!-- ================= PART 6 ================= -->
+<h1 id="p6"><span class="n">6</span> Using the program</h1>
+<p class="lead">Everything works as in the 3D Scanner guide. This part shows only what is new with several lights. Start the program as always, and choose the setup first (1.2).</p>
+
+<h2 id="s6-1"><span class="n">6.1</span> The Light page</h2>
+<figure>
+  <img class="shot" src="shots/light-page.png" alt="">
+  <figcaption>The Light page with two lights. The row at the top chooses the light that the page shows and changes. Its dot is green when the light is connected.</figcaption>
+</figure>
+<ul>
+  <li>Each light has its own port, brightness, mode and stored pictures. Choose it in the row at the top, then use the page as in the guide.</li>
+  <li>Only the chosen light is on, so that you see what it does. The others are switched on only while they take pictures.</li>
+  <li>The program stores the pictures it needs in each light by itself: the horizontal scan set and the calibration set. The first time, this takes about 20 to 25 seconds per light.</li>
+</ul>
+
+<h2 id="s6-2"><span class="n">6.2</span> The Cameras page</h2>
+<p>There is one camera. The cards at the bottom work as in 2.4: in card <span class="m">2 Focus</span> one button per light chooses the light for the cross, the checkerboard and the focus buttons. <span class="b">Find the best exposure</span> tries every light and sets the exposure for the brightest one, so that no light makes the picture too bright.</p>
+<figure>
+  <img class="shot" src="shots/cameras-lights.png" alt="">
+  <figcaption>The cards of the Cameras page with four lights. Card 2 has one button per light: the cross, the checkerboard and the focus buttons work on the light chosen there.</figcaption>
+</figure>
+
+<h2 id="s6-3"><span class="n">6.3</span> Calibrate</h2>
+<figure>
+  <img class="shot" src="shots/calibrate.png" alt="">
+  <figcaption>The Calibrate page with two lights in the demo (the demo uses 12 mm squares, because its bar is 500 mm high).</figcaption>
+</figure>
+<ul>
+  <li>Board: {{board}} mm squares, 12 × 9 squares (11 × 8 inner corners). Measure the squares after printing and type the size.</li>
+  <li>The board faces the camera, which looks straight down. Tilt it as the pictures on the page show; the camera must see the whole board, and <b>every light must light all of it</b>. Keep it within the patch that all lights light: {{strip}} mm along the bar with two lights, {{strip}} × {{strip}} mm with four.</li>
+  <li>In each position the program takes the 21 calibration pictures with each light in turn. So a position takes twice as long with two lights, four times with four.</li>
+  <li>After <span class="b">Calculate</span>, the result shows the lens error of the camera and of each light (below 0.5 pixel is good), and each light's distance from the camera: about {{X1}} mm. Check it with a ruler.</li>
+</ul>
+
+<h2 id="s6-4"><span class="n">6.4</span> Scan</h2>
+<div class="two">
+  <figure style="margin-top:0">
+    <img class="shot part" src="shots/scan.png" alt="">
+    <figcaption>After a scan with two lights in the demo: the size, the number of points and the check value.</figcaption>
+  </figure>
+  <div>
+    <ul>
+      <li>Press <span class="b">Scan</span>. Each light in turn shows its 18 pictures while the others are dark: about 7 seconds per light, so 14 seconds with two lights and 28 with four.</li>
+      <li>The first scan after a start or after calibrating first stores the scan set in each light: about 20 seconds per light.</li>
+      <li>The result shows the number of points and the <b>check value</b> (5.9). If the program says it is too high, calibrate again.</li>
+      <li>The fast scan (<span class="b">Fast scan, with trigger wire</span>) needs the wiring of 4.2.</li>
+    </ul>
+  </div>
+</div>
+
+<h2 id="s6-5"><span class="n">6.5</span> Guided scans</h2>
+<div class="two">
+  <figure style="margin-top:0">
+    <img class="shot part" src="shots/guided.png" alt="">
+    <figcaption>Guided scans <span class="m">Top only</span> with two lights: two scans, the second a quarter turn to the left.</figcaption>
+  </figure>
+  <div>
+    <p>Guided scans tell you how to turn the part between scans, and join the scans into one.</p>
+    <ul>
+      <li>With two lights, <span class="b">Top only</span> takes <b>2 scans</b>: the second with the part turned a quarter turn to the left. Then light has come from four sides, as with four lights (1.3).</li>
+      <li>With four lights, one scan already has light from four sides, so <span class="b">Top only</span> is not offered.</li>
+      <li>With your current rig it stays 4 scans.</li>
+      <li>The other plans (all sides) work as in the guide.</li>
+    </ul>
+  </div>
+</div>
+
+<h2 id="s6-6"><span class="n">6.6</span> If something is wrong</h2>
+<table>
+  <tr><th>What you see</th><th>Why</th><th>What to do</th></tr>
+  <tr><td><span class="m">need at least 5 usable board positions for every light, but light 2 has 3</span></td><td>Light 2 did not light all of the board in most positions.</td><td>Keep the board in the middle, within the patch of all lights. Tilt it less.</td></tr>
+  <tr><td><span class="m">the positions do not fit together</span></td><td>The board is bent, or a device moved.</td><td>Glue the board flat on glass or a tile. Remove all positions and take new ones.</td></tr>
+  <tr><td>A light's distance in the result is far from {{X1}} mm</td><td>Wrong square size, or the lights are swapped.</td><td>Measure the squares; check 4.1.</td></tr>
+  <tr><td>The check value is too high</td><td>Something moved since the calibration, or the lights are swapped.</td><td>Check the cables (4.1), then calibrate again.</td></tr>
+  <tr><td>One light gives no points</td><td>Its picture does not reach the patch under the camera.</td><td>Show White with it: if it lands under the light, turn the light 180° about its lens axis (2.2).</td></tr>
+  <tr><td>Holes beside tall parts</td><td>Shadows (5.10).</td><td>With two lights: guided scans <span class="m">Top only</span>. Or four lights.</td></tr>
+  <tr><td>A light does not connect</td><td>Its cable is in another socket, or it is off.</td><td>Light page: choose that light and its port, then <span class="b">Connect</span>.</td></tr>
+</table>
+
+<!-- ================= APPENDIX ================= -->
+<h1 id="pa"><span class="n">A</span> Appendix</h1>
+
+<h2 id="sa-1"><span class="n">A.1</span> Other heights</h2>
+<p>All lengths grow with the height of the bar, and the angles stay the same. With the tilt at {{tilt}}° and the {{lens}} mm lens:</p>
+<table class="nowrap">
+  <tr><th>Lens height</th><th>Lights out</th><th>Strip</th><th>Width near / far</th><th>Focus</th><th>Camera sees</th><th>Pixel</th><th>mm per radian</th><th>Board square</th></tr>
+{{table_heights}}
+</table>
+<p class="small">In general: <var>X</var> = {{XH}} <var>H</var>, strip {{stripH}} <var>H</var>, width {{wnH}} <var>H</var> to {{wfH}} <var>H</var>, focus {{focusH}} <var>H</var>, camera field (8 mm lens) {{longH}} <var>H</var> × {{shortH}} <var>H</var>. Only the depth of field does not grow in step: it grows with <var>H</var>².</p>
+
+<h2 id="sa-2"><span class="n">A.2</span> Files and folders</h2>
+<table>
+  <tr><th>In <code>~/3D-Scans</code></th><th>What is in it</th></tr>
+  <tr><td><code>calibration.npz</code>, <code>calibration/</code></td><td>2 cameras, 1 light: the calibration and its board positions, as before</td></tr>
+  <tr><td><code>1 camera 2 lights/calibration.npz</code>, <code>…/calibration/</code></td><td>1 camera, 2 lights: the calibration and its board positions (one folder per light in each position)</td></tr>
+  <tr><td><code>1 camera 4 lights/…</code></td><td>the same for 4 lights</td></tr>
+  <tr><td><code>scans/</code></td><td>the scans of all setups. With several lights, each scan has a folder of pictures per light: <code>light1</code>, <code>light2</code>, …</td></tr>
+  <tr><td><code>settings.ini</code></td><td>the setup in use; the settings of each setup and of each light</td></tr>
+  <tr><td><code>light_memory.json</code>, <code>light_memory-2.json</code>, …</td><td>which pictures the program stored in each light</td></tr>
+</table>
+<p>The source of this document is <code>scan3d/Docs/setup-src</code>. <code>make_figs.py</code> computes all numbers and draws the figures, <code>shadow_study.py</code> makes the shadow table, and <code>build.py</code> makes the PDF. See its README.</p>
+
+</body>
+</html>

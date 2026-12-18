@@ -9,7 +9,8 @@ shape. Needs open3d and takes a few minutes.
 
 The rig: a projector with throw ratio 1.65 (from the vendor's image sizes) looking straight ahead,
 and two 1920 x 1200 cameras with 3.45 um pixels and 12 mm lenses, 160 mm to its left and right,
-all aimed at a point 450 mm away.
+all aimed at a point 450 mm away. demo.py also builds the other layout, one camera looking straight down with
+two or four lights around it (Rig.placed, trace_lights, shine).
 """
 import os
 import sys
@@ -37,6 +38,18 @@ class Rig:
         camera_to_projector = np.array([[np.cos(a), 0, -np.sin(a)], [0, 1, 0], [np.sin(a), 0, np.cos(a)]])
         self.R, self.T = camera_to_projector, np.array([baseline, 0.0, 0.0])
         self._rays = {}
+
+    @classmethod
+    def placed(cls, Kc, dc, size, Kp, dp, R, T, distance, rays=None):
+        """A light and a camera anywhere. R, T: from camera to light coordinates. distance: from the light to the
+        middle of what it lights, where its brightness is 1. rays: the ray store of another Rig with the same camera,
+        so that the rays are made only once."""
+        rig = cls.__new__(cls)
+        rig.Kc, rig.dc, rig.size, rig.Kp, rig.dp = (np.asarray(a, np.float64) for a in (Kc, dc, size, Kp, dp))
+        rig.size = tuple(int(v) for v in size)
+        rig.R, rig.T, rig.distance = np.asarray(R, np.float64), np.asarray(T, np.float64).ravel(), float(distance)
+        rig._rays = {} if rays is None else rays
+        return rig
 
     def rays(self, samples):
         """Directions of samples x samples jittered rays per camera pixel, lens distortion included."""
@@ -88,10 +101,11 @@ def test_part(step=0.15):
     return x, y, cv2.GaussianBlur(z, (3, 3), 0), albedo
 
 
-def part_scene(rig, part, tilt=12.0, turn=0.0, table=False):
+def part_scene(rig, part, tilt=12.0, turn=0.0, table=False, place=None):
     """Place the part on the aiming point, turned by turn degrees on its table, and return a ray-tracing scene in
     camera coordinates. table: add the table as a plane of its own at height 0 (for a part from raised_part, which
-    has no table around it)."""
+    has no table around it). place: a function from table coordinates (mm, Z up) to camera coordinates, to put the
+    table somewhere else than tilted at the aiming point of rig."""
     x, y, z, _ = part
     h, w = x.shape
     b = np.radians(turn)
@@ -104,10 +118,14 @@ def part_scene(rig, part, tilt=12.0, turn=0.0, table=False):
         x, y, z = (np.concatenate([a, b]) for a, b in ((x, [-300, 300, 300, -300]), (y, [-300, -300, 300, 300]),
                                                        (z, [0.0] * 4)))
         tri = np.concatenate([tri, h * w + np.array([[0, 1, 2], [0, 2, 3]], np.uint32)])
-    a = np.radians(tilt)
-    local = np.stack([x, y * np.cos(a) - z * np.sin(a), rig.distance - z * np.cos(a) - y * np.sin(a)], -1)
+    if place is None:
+        a = np.radians(tilt)
+        local = np.stack([x, y * np.cos(a) - z * np.sin(a), rig.distance - z * np.cos(a) - y * np.sin(a)], -1)
+        seen = rig.to_camera(local)
+    else:
+        seen = place(np.stack([x, y, z], -1))
     scene = o3d.t.geometry.RaycastingScene()
-    scene.add_triangles(o3d.core.Tensor(rig.to_camera(local).astype(np.float32)), o3d.core.Tensor(tri))
+    scene.add_triangles(o3d.core.Tensor(seen.astype(np.float32)), o3d.core.Tensor(tri))
     return scene
 
 
@@ -128,25 +146,49 @@ def raised_part(part, turn=0.0, lift=0.0, toward=0.0, rim=3.0):
     return x + (moved - along) * u[0], y + (moved - along) * u[1], z - z.min(), albedo
 
 
+def lit(rig, points, normals, albedo, visible):
+    """What the light of rig does for the rays of one sample of every camera pixel: the projector position that
+    lights the point each ray hits, its brightness there, and the point's reflectance."""
+    w, h = rig.size
+    q = points @ rig.R.T.astype(np.float32) + rig.T.astype(np.float32)     # projector coordinates
+    away = np.sqrt(np.sum(q * q, 1))
+    facing = np.abs(np.sum((normals @ rig.R.T) * q, 1)) / np.maximum(away, 1)
+    px, py = rig.project(q)
+    visible = (visible & (px > -0.5) & (px < WIDTH - 0.5) & (py > -0.5) & (py < HEIGHT - 0.5))
+    light = visible * albedo * facing * (rig.distance / np.maximum(away, 1)) ** 2
+    return [a.astype(np.float32).reshape(h, w) for a in (px, py, light, albedo)]
+
+
 def trace(rig, hit, samples):
     """For several rays inside every camera pixel: projector position lit by it, and its brightness."""
-    w, h = rig.size
-    out = []
-    for d in rig.rays(samples):
-        points, normals, albedo, visible = hit(d)
-        q = points @ rig.R.T.astype(np.float32) + rig.T.astype(np.float32)     # projector coordinates
-        away = np.sqrt(np.sum(q * q, 1))
-        facing = np.abs(np.sum((normals @ rig.R.T) * q, 1)) / np.maximum(away, 1)
-        px, py = rig.project(q)
-        visible = (visible & (px > -0.5) & (px < WIDTH - 0.5) & (py > -0.5) & (py < HEIGHT - 0.5))
-        light = visible * albedo * facing * (rig.distance / np.maximum(away, 1)) ** 2
-        out.append([a.astype(np.float32).reshape(h, w) for a in (px, py, light, albedo)])
+    return [lit(rig, *hit(d)) for d in rig.rays(samples)]
+
+
+def trace_lights(rigs, hit, samples, scene=None):
+    """trace for one camera and several lights, one Rig each (see Rig.placed): one result per light. Every ray is
+    cast only once. hit: from part_hits(..., shadows=False) or board_hits. scene: to find where each light casts
+    shadows, None for none."""
+    out = [[] for _ in rigs]
+    for d in rigs[0].rays(samples):
+        points, normals, albedo, ok = hit(d)
+        for rig, traced in zip(rigs, out):
+            centre = rig.to_camera(np.zeros((1, 3)))[0].astype(np.float32)
+            visible = ok & ~shadowed(scene, points, centre) if scene is not None else ok
+            traced.append(lit(rig, points, normals, albedo, visible))
     return out
 
 
-def part_hits(rig, scene, part):
+def shadowed(scene, points, light):
+    """True for the points that the light, at this place in camera coordinates, does not reach."""
+    to_light = light - points
+    return scene.test_occlusions(o3d.core.Tensor(np.hstack([points + 1e-4 * to_light, to_light]).astype(np.float32)),
+                                 tnear=0, tfar=0.999).numpy()
+
+
+def part_hits(rig, scene, part, shadows=True):
+    """shadows: also find where the light of rig casts shadows (else see trace_lights)."""
     x, y, _, albedo = part
-    w, faces = x.shape[1], None
+    w = x.shape[1]
     light = rig.to_camera(np.zeros((1, 3)))[0].astype(np.float32)     # projector lens, camera coordinates
     n_quads = (x.shape[0] - 1) * (w - 1)
 
@@ -156,14 +198,12 @@ def part_hits(rig, scene, part):
         t = r["t_hit"].numpy()
         ok = np.isfinite(t)
         points = d * np.where(ok, t, 0)[:, None]
-        to_light = light - points
-        shadow = scene.test_occlusions(o3d.core.Tensor(
-            np.hstack([points + 1e-4 * to_light, to_light]).astype(np.float32)), tnear=0, tfar=0.999).numpy()
         ids = r["primitive_ids"].numpy().astype(np.int64)
         quad = ids % n_quads
         a = albedo.ravel()[np.where(ok, quad // (w - 1) * w + quad % (w - 1), 0)]
         a = np.where(ids >= 2 * n_quads, 0.30, a)    # the table of part_scene(..., table=True)
-        return points, r["primitive_normals"].numpy(), a * ok, ok & ~shadow
+        visible = ok & ~shadowed(scene, points, light) if shadows else ok
+        return points, r["primitive_normals"].numpy(), a * ok, visible
     return hit
 
 
@@ -186,21 +226,36 @@ def board_hits(origin, rot, cols, rows, square, light=0.85, dark=0.25, margin=8.
 def photograph(traced, cards, rng, exposure=1.15, ambient=0.02, full_well=10000, read_noise=3.0, blur=0.6, gamma=1.0):
     """One 8-bit camera image per card, with lens blur, shot noise, read noise and room light.
     A card is (axis, values), or ("picture", a whole 1280 x 720 picture)."""
-    images, zero = [], np.zeros_like(traced[0][0])
-    for axis, values in cards:
-        if axis == "picture":
-            fine = cv2.GaussianBlur((values / 255.0).astype(np.float32) ** gamma, (0, 0), blur)
-        else:
-            fine = np.repeat((np.frombuffer(values, np.uint8) / 255.0) ** gamma, 8)
-            fine = cv2.GaussianBlur(fine[None], (0, 0), blur * 8, borderType=cv2.BORDER_REPLICATE).astype(np.float32)
-        total = zero.copy()
-        for px, py, light, albedo in traced:
-            where = (px, py) if axis == "picture" else ((px if axis == "vertical" else py) * 8 + 3.5, zero)
-            total += light * cv2.remap(fine, *where, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE) + ambient * albedo
-        electrons = np.clip(total / len(traced) * exposure, 0, 1) * full_well
-        electrons += rng.standard_normal(zero.shape, np.float32) * np.sqrt(electrons + read_noise ** 2)
-        images.append(np.clip(np.round(electrons / full_well * 255), 0, 255).astype(np.uint8))
-    return images
+    room = room_light(traced, ambient)
+    return [expose(shine(traced, card, blur, gamma) + room, rng, exposure, full_well, read_noise) for card in cards]
+
+
+def shine(traced, card, blur=0.6, gamma=1.0):
+    """The light that reaches every camera pixel from a light that shows this card (1 is full brightness)."""
+    axis, values = card
+    if axis == "picture":
+        fine = cv2.GaussianBlur((values / 255.0).astype(np.float32) ** gamma, (0, 0), blur)
+    else:
+        fine = np.repeat((np.frombuffer(values, np.uint8) / 255.0) ** gamma, 8)
+        fine = cv2.GaussianBlur(fine[None], (0, 0), blur * 8, borderType=cv2.BORDER_REPLICATE).astype(np.float32)
+    zero = np.zeros_like(traced[0][0])
+    total = zero.copy()
+    for px, py, light, _ in traced:
+        where = (px, py) if axis == "picture" else ((px if axis == "vertical" else py) * 8 + 3.5, zero)
+        total += light * cv2.remap(fine, *where, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return total / len(traced)
+
+
+def room_light(traced, ambient=0.02):
+    """The light of the room on every camera pixel."""
+    return ambient * sum(albedo for *_, albedo in traced) / len(traced)
+
+
+def expose(light, rng, exposure=1.15, full_well=10000, read_noise=3.0):
+    """An 8-bit picture of this light, with shot noise and read noise."""
+    electrons = np.clip(light * exposure, 0, 1) * full_well
+    electrons += rng.standard_normal(light.shape, np.float32) * np.sqrt(electrons + read_noise ** 2)
+    return np.clip(np.round(electrons / full_well * 255), 0, 255).astype(np.uint8)
 
 
 def save(folder, images):
@@ -255,7 +310,7 @@ def compare(points, scene):
     d = (sample / sample[:, 2:]).astype(np.float32)
     t = scene.cast_rays(o3d.core.Tensor(np.hstack([np.zeros_like(d), d])))["t_hit"].numpy()
     ok = np.isfinite(t) & (np.abs(t - sample[:, 2]) < 2)
-    a, b = sample[ok], (d * t[:, None])[ok].astype(np.float64)
+    a, b = sample[ok].astype(np.float64), (d * t[:, None])[ok].astype(np.float64)   # float32 sums lose 0.4 mm
     ca, cb = a.mean(0), b.mean(0)
     u, _, vt = np.linalg.svd((a - ca).T @ (b - cb))
     rot = (u @ np.diag([1, 1, np.sign(np.linalg.det(u @ vt))]) @ vt).T

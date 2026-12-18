@@ -1,0 +1,26 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 850 290' width='850' height='290'><defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,1 L9,5 L0,9 z' fill='#6b6a66'/></marker><pattern id='hatch' width='7' height='7' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><line x1='0' y1='0' x2='0' y2='7' stroke='#b45309' stroke-width='1.6' opacity='0.55'/></pattern></defs><g transform='translate(70,150) rotate(-90)'><rect x='-22.1' y='-85.8' width='44.2' height='72.8' rx='5.2' fill='#2b303a'/><rect x='-11.7' y='-15.6' width='23.4' height='15.6' rx='2.6' fill='#111827'/></g>
+<polygon points='70.0,150.0 400.0,149.5 400.0,42.6' fill='#fde68a' fill-opacity='0.8' stroke='#b45309' stroke-width='1'/>
+<line x1='70.0' y1='150.0' x2='430.0' y2='150.0' stroke='#1d1d1b' stroke-width='1' stroke-dasharray='8 3 2 3' />
+<line x1='400.0' y1='36.6' x2='400.0' y2='190.0' stroke='#1d1d1b' stroke-width='1.6' />
+<text x='406.0' y='184.0' font-size='11' text-anchor='start' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>wall</text>
+<text x='394.0' y='100.3' font-size='12' text-anchor='end' fill='#b45309' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>picture</text>
+<text x='220.0' y='168.0' font-size='11' text-anchor='middle' fill='#1d1d1b' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>lens axis</text>
+<path d='M184.1,112.9 A120,120 0 0 1 190.0,150.0' fill='none' stroke='#1d1d1b' stroke-width='1.3'/>
+<text x='198.0' y='128.0' font-size='12' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>18.0°</text>
+<text x='198.0' y='146.0' font-size='11' text-anchor='start' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>0.09°</text>
+<text x='20.0' y='26.0' font-size='13' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>On a table: the picture is above the lens axis</text>
+<text x='20.0' y='44.0' font-size='12' text-anchor='start' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>rows from 0.09° to 18.0° above it, ±16.1° to the sides</text>
+<text x='470.0' y='26.0' font-size='13' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>On the bar: lens down, tilted toward the camera,</text>
+<text x='470.0' y='44.0' font-size='13' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>the top of the picture toward the camera</text>
+<polygon points='760.0,106.0 700.2,261.0 634.4,261.0' fill='#fde68a' fill-opacity='0.8' stroke='#b45309' stroke-width='1'/>
+<line x1='760.0' y1='106.0' x2='700.5' y2='261.0' stroke='#1d1d1b' stroke-width='1' stroke-dasharray='8 3 2 3' />
+<line x1='760.0' y1='98.0' x2='760.0' y2='261.0' stroke='#6b6a66' stroke-width='1' stroke-dasharray='3 3' />
+<g transform='translate(760.0,106.0) rotate(21.00)'><rect x='-13.6' y='-52.8' width='27.2' height='44.8' rx='3.2' fill='#2b303a'/><rect x='-7.2' y='-9.6' width='14.4' height='9.6' rx='1.6' fill='#111827'/></g>
+<line x1='500.0' y1='261.0' x2='830.0' y2='261.0' stroke='#1d1d1b' stroke-width='2' />
+<rect x='655.7' y='54.8' width='23.2' height='33.6' rx='2.4' fill='#5b6470'/><rect x='659.3' y='88.4' width='16.0' height='17.6' rx='1.6' fill='#3f4652'/>
+<line x1='667.3' y1='106.0' x2='667.3' y2='261.0' stroke='#2563eb' stroke-width='1' stroke-dasharray='5 4' />
+<text x='649.3' y='76.0' font-size='11' text-anchor='end' fill='#2563eb' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>camera</text>
+<text x='790.0' y='98.0' font-size='11' text-anchor='start' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>light</text>
+<path d='M760.0,166.0 A60,60 0 0 1 738.5,162.0' fill='none' stroke='#1d1d1b' stroke-width='1.5'/>
+<text x='754.0' y='184.0' font-size='12' text-anchor='end' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>21°</text>
+<text x='667.3' y='279.0' font-size='11' text-anchor='middle' fill='#b45309' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif'>21.1° to 39.0° from straight down</text></svg>

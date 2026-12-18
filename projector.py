@@ -33,7 +33,11 @@ FRAMES = [n for n in range(1, 31) if 120 % n == 0]                       # allow
 
 
 class LightLost(Exception):
-    """The serial port stopped working, for example because the cable was pulled out."""
+    """The serial port stopped working, for example because the cable was pulled out. light: that Projector."""
+
+    def __init__(self, text, light=None):
+        super().__init__(text)
+        self.light = light
 
 
 def command(cmd, a=0, b=0, c=0):
@@ -89,7 +93,7 @@ class Projector:
             time.sleep(wait)
             reply = self.serial.read(self.serial.in_waiting)
         except Exception as error:                 # a lost port shows up as several kinds of errors
-            raise LightLost(f"the serial port of the projector stopped working: {error}") from error
+            raise LightLost(f"the serial port of the projector stopped working: {error}", self) from error
         if self.watch:
             self.watch(packet, reply)
         return reply

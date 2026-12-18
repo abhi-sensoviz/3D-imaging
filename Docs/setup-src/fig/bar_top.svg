@@ -1,0 +1,24 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -30 758 384' width='758' height='384'><defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,1 L9,5 L0,9 z' fill='#6b6a66'/></marker><pattern id='hatch' width='7' height='7' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><line x1='0' y1='0' x2='0' y2='7' stroke='#b45309' stroke-width='1.6' opacity='0.55'/></pattern></defs><rect x='0' y='0' width='758.4' height='353.9' fill='#f4f3ef'/>
+<polygon points='302.2,301.0 302.2,45.6 456.2,62.0 456.2,285.5' fill='#fde68a' fill-opacity='0.5' stroke='none' stroke-width='1.0'/>
+<polygon points='456.2,53.0 456.2,308.3 302.2,292.0 302.2,68.4' fill='#fde68a' fill-opacity='0.5' stroke='none' stroke-width='1.0'/>
+<polygon points='302.2,301.0 302.2,45.6 456.2,62.0 456.2,285.5' fill='none' fill-opacity='1.0' stroke='#b45309' stroke-width='1.2'/>
+<polygon points='456.2,53.0 456.2,308.3 302.2,292.0 302.2,68.4' fill='none' fill-opacity='1.0' stroke='#b45309' stroke-width='1.2'/>
+<polygon points='302.2,288.8 456.2,288.8 456.2,65.2 302.2,65.2' fill='url(#hatch)' fill-opacity='1.0' stroke='#b45309' stroke-width='1.6'/>
+<polygon points='294.8,289.5 463.6,289.5 463.6,64.4 294.8,64.4' fill='none' fill-opacity='1' stroke='#2563eb' stroke-width='1.6' stroke-dasharray='6 4'/>
+<line x1='379.2' y1='177.0' x2='596.0' y2='177.0' stroke='#b8bec7' stroke-width='20.3' stroke-linecap='round' opacity='0.55'/>
+<g transform='translate(596.0,177.0) rotate(0.0)'><rect x='-8.7' y='-24.6' width='81.2' height='49.3' rx='4' fill='#2b303a'/><circle cx='0' cy='0' r='8.7' fill='#111827' stroke='#e5e7eb' stroke-width='1'/></g>
+<text x='717.8' y='182.0' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>Light 1</text>
+<line x1='379.2' y1='177.0' x2='162.4' y2='177.0' stroke='#b8bec7' stroke-width='20.3' stroke-linecap='round' opacity='0.55'/>
+<g transform='translate(162.4,177.0) rotate(-180.0)'><rect x='-8.7' y='-24.6' width='81.2' height='49.3' rx='4' fill='#2b303a'/><circle cx='0' cy='0' r='8.7' fill='#111827' stroke='#e5e7eb' stroke-width='1'/></g>
+<text x='40.6' y='182.0' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>Light 2</text>
+<rect x='358.2' y='155.9' width='42.0' height='42.0' rx='3' fill='#5b6470'/>
+<circle cx='379.2' cy='177.0' r='11.6' fill='#3f4652' stroke='#e5e7eb' stroke-width='1'/>
+<line x1='302.2' y1='339.9' x2='456.2' y2='339.9' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='379.2' y='333.9' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>106 mm: both lights</text>
+<line x1='294.8' y1='52.4' x2='463.6' y2='52.4' stroke='#2563eb' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='379.2' y='46.4' font-size='12' text-anchor='middle' fill='#2563eb' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round'>camera 116 mm</text>
+<line x1='479.6' y1='64.4' x2='479.6' y2='289.5' stroke='#2563eb' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='492.6' y='147.0' font-size='12' text-anchor='middle' fill='#2563eb' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round' transform='rotate(-90 492.6 147.0)'>camera 155 mm</text>
+<line x1='286.2' y1='65.2' x2='286.2' y2='288.8' stroke='#6b6a66' stroke-width='1.3' marker-start='url(#a)' marker-end='url(#a)'/>
+<text x='278.2' y='217.0' font-size='13' text-anchor='middle' fill='#1d1d1b' font-weight='700' font-family='Ubuntu Sans, Noto Sans, sans-serif' paint-order='stroke' stroke='#ffffff' stroke-width='4' stroke-linejoin='round' transform='rotate(-90 278.2 217.0)'>154 mm</text>
+<text x='6.0' y='16.0' font-size='12' text-anchor='start' fill='#6b6a66' font-weight='400' font-family='Ubuntu Sans, Noto Sans, sans-serif'>seen from above</text></svg>
